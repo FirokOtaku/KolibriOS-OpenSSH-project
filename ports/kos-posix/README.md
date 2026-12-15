@@ -1,9 +1,41 @@
-# kos-posix (stub)
+# kos-posix
 
-Minimal KolibriOS socket wrappers for OpenSSH porting. **Not** a POSIX layer.
+Minimal POSIX-shaped compatibility layer for porting **OpenSSH 9.9p2** to KolibriOS (syscall 75 sockets + ksys shims).
 
-- Syscalls: kernel function **75** (`socket`…`recv`), see `third_party/kolibrios/programs/network.inc`
-- Logging / wait helpers can use `sys/ksys.h` from the Kolibri newlib SDK tree
-- Examples in `examples/`; build via `scripts/build-tcp-echo.ps1`
+## Config paths
 
-Scope is intentionally small (P0-2 TCP echo). Future work: fuller errno mapping, `select`, file-descriptor `close` integration.
+| Constant | Path |
+|----------|------|
+| `KOS_PATH_SSH_ROOT` | `/sys/settings/ssh/` |
+| `KOS_PATH_SSH_HOST_KEYS` | `/sys/settings/ssh/hostkeys/` |
+| `KOS_PATH_SSH_USERS_INI` | `/sys/settings/ssh/users.ini` |
+| `KOS_PATH_DEFAULT_SHELL` | `/sys/cmd` |
+
+See `data/users.ini.example` and `include/kos_posix/paths.h`.
+
+## API surface (P1-1)
+
+| Area | Symbols |
+|------|---------|
+| Sockets | `socket`, `bind`, `listen`, `accept`, `connect`, `send`, `recv`, `close`, `setsockopt`, `getsockopt` |
+| Poll | `select`, `poll`, `fcntl` (`O_NONBLOCK`) |
+| Entropy | `kos_entropy_bytes` |
+| Users | `getpwnam`, `getpwuid`, `getuid`, `kos_passwd_check` (built-in `kos`/`root`) |
+| Process | `getpid`, `fork` → `ENOSYS`, `kos_process_spawn_worker` (reserved) |
+| PTY | `openpty` / `closepty` (logical handles only) |
+
+## Build / test
+
+```powershell
+$env:PATH = "C:\environments\kos32-gcc\msys\home\autobuild\tools\win32\bin;$env:PATH"
+powershell -ExecutionPolicy Bypass -File scripts\build-tcp-echo.ps1
+```
+
+Produces `hello`, `tcp_echo`, and `kos_posix_test` under `tmp\261215 tcp-echo-build\`.
+
+## Limits
+
+- No real `fork` or kernel PTY; sshd must use threads/tasks (P2-1) and console/pipe backend (P2-2).
+- `select` only understands Kolibri socket fds; uses `KSYS_EVM_STACK` + non-blocking `recv(MSG_PEEK)`.
+- `SO_REUSEADDR` and many socket options are still kernel-noops.
+- Passwords are plaintext in the built-in table (dev only).

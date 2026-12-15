@@ -83,10 +83,20 @@ function Build-App([string]$Name, [string[]]$Sources) {
 
 $HelloC = Join-Path $KosPosix "examples\hello.c"
 $EchoC = Join-Path $KosPosix "examples\tcp_echo.c"
-$SockC = Join-Path $KosPosix "src\kos_socket.c"
+$SelfTestC = Join-Path $KosPosix "examples\kos_posix_test.c"
+$KosPosixSrc = @(
+    (Join-Path $KosPosix "src\kos_socket.c")
+    (Join-Path $KosPosix "src\kos_fcntl.c")
+    (Join-Path $KosPosix "src\kos_select.c")
+    (Join-Path $KosPosix "src\kos_entropy.c")
+    (Join-Path $KosPosix "src\kos_passwd.c")
+    (Join-Path $KosPosix "src\kos_process.c")
+    (Join-Path $KosPosix "src\kos_pty.c")
+)
 
 Build-App "hello" @($HelloC)
-Build-App "tcp_echo" @($SockC, $EchoC)
+Build-App "tcp_echo" @($KosPosixSrc[0], $EchoC)
+Build-App "kos_posix_test" @($KosPosixSrc + $SelfTestC)
 
 Write-Host "Artifacts in: $OutDir"
 Write-Host "Deploy tcp_echo (PE or .bin) to KolibriOS; needs /sys/lib libc.dll (or equivalent)."

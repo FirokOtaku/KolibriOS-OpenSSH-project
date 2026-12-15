@@ -24,6 +24,9 @@ typedef uint32_t socklen_t;
 
 #define SOL_SOCKET   0xffff
 
+/* Kolibri network.inc — SO_NONBLOCK is high bit, not POSIX O_NONBLOCK value */
+#define SO_NONBLOCK  (1u << 31)
+
 #define MSG_PEEK     0x02
 #define MSG_DONTWAIT 0x40
 
@@ -52,5 +55,7 @@ int connect(int sockfd, const struct sockaddr *addr, socklen_t addrlen);
 ssize_t send(int sockfd, const void *buf, size_t len, int flags);
 ssize_t recv(int sockfd, void *buf, size_t len, int flags);
 int close(int sockfd);
+int setsockopt(int sockfd, int level, int optname, const void *optval, socklen_t optlen);
+int getsockopt(int sockfd, int level, int optname, void *optval, socklen_t *optlen);
 
 #endif /* SYS_SOCKET_H */

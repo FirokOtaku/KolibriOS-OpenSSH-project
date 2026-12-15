@@ -6,18 +6,25 @@
 #ifndef KOS_POSIX_SYS_ERRNO_H
 #define KOS_POSIX_SYS_ERRNO_H
 
-#define ENOENT      2
-#define EINTR       4
-#define EAGAIN      11
-#define ENOMEM      12
-#define EACCES      13
-#define EFAULT      14
-#define EBUSY       16
-#define EINVAL      22
-#define EOPNOTSUPP  95
-#define EADDRINUSE  98
+#define ENOENT       2
+#define EINTR        4
+#define EAGAIN       11
+#define ENOMEM       12
+#define EACCES       13
+#define EFAULT       14
+#define EBUSY        16
+#define EINVAL       22
+#define ENOSYS       38
+#define EINPROGRESS  36
+#define EWOULDBLOCK  EAGAIN
+#define ENOBUFS      105
+#define ENOTCONN     107
+#define EADDRINUSE   98
+#define EOPNOTSUPP   95
 #define ECONNREFUSED 111
-#define ETIMEDOUT   110
+#define ETIMEDOUT    110
+#define ECONNRESET   104
+#define EMSGSIZE     90
 
 extern int errno;
 

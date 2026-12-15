@@ -1,0 +1,18 @@
+; Example credentials table for deployment (ftpd-style).
+; Built-in C table in kos_passwd.c mirrors these test accounts until ini loader lands (P2-1).
+;
+; name=password:uid:gid:home:shell
+
+[kos]
+password=kolibri
+uid=1000
+gid=1000
+home=/home/kos
+shell=/sys/cmd
+
+[root]
+password=root
+uid=0
+gid=0
+home=/root
+shell=/sys/cmd

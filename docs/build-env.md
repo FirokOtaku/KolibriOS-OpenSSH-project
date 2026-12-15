@@ -64,14 +64,14 @@ GNU ar (GNU Binutils) 2.26.20160125
 
 缓存：`tmp\261215 安装kos32-toolchain\`。
 
-## 编译 TCP echo / Hello
+## 编译 TCP echo / Hello / kos-posix 自测
 
 ```powershell
 $env:PATH = "C:\environments\kos32-gcc\msys\home\autobuild\tools\win32\bin;$env:PATH"
 powershell -ExecutionPolicy Bypass -File scripts\build-tcp-echo.ps1
 ```
 
-产物：`tmp\261215 tcp-echo-build\hello`、`tcp_echo`（及 `.bin`）。链接方式对齐官方：`app-dynamic.lds` + `-lc.dll -ldll -lgcc`（`libc.dll.a` 来自 `C:\environments\kos32-sdk\lib`，`libgcc.a` 来自仓库内 `third_party/kolibrios/contrib/sdk/lib`）。
+产物：`tmp\261215 tcp-echo-build\hello`、`tcp_echo`、`kos_posix_test`（及 `.bin`）。`kos_posix_test` 在 guest 调试台输出熵/passwd/socket 非阻塞自检结果。链接方式对齐官方：`app-dynamic.lds` + `-lc.dll -ldll -lgcc`（`libc.dll.a` 来自 `C:\environments\kos32-sdk\lib`，`libgcc.a` 来自仓库内 `third_party/kolibrios/contrib/sdk/lib`）。
 
 运行时依赖：KolibriOS 上需有 **`libc.dll`**（发行镜像通常在 `/sys/lib`）。
 

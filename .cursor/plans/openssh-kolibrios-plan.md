@@ -1,6 +1,6 @@
 # Plan：将 OpenSSH 移植到 KolibriOS
 
-**状态总览：** P0-1～P0-3 已完成修改（P0-2 guest 内 echo 实机联通仍待开机验证）  
+**状态总览：** P0-1～P0-3、P1-1 已完成修改（P0-2 guest 内 echo 实机联通仍待开机验证）  
 **目标：** 在 KolibriOS 上运行可用的 OpenSSH **客户端**与 **服务端**（`ssh` / `sshd`），并在本机 VirtualBox 虚拟机中完成联通验证。  
 **工作区：** `I:\projects\kolibri-os-openssh-project`（已 `git init` + shallow submodule）  
 **测试 VM：** `I:\vms\KolibriOS`（VirtualBox 名 `KolibriOS`，NAT + Am79C973）
@@ -14,11 +14,11 @@
 | P0-1 | 调研基线 | 拉齐上游源码 / 现有 SSH / 工具链与网络能力 | 已完成修改 | 钉 OpenSSH 9.9p2；两 submodule + sparse；`docs/baseline.md` |
 | P0-2 | 环境 | 安装 kos32-gcc + SDK，打通「Hello + TCP echo」闭环 | 已完成修改 | 工具链+SDK；`kos-posix` socket75；编出 hello/tcp_echo；NAT 2222/22222；共享夹 kosbuild。guest 内实机 echo 联通待开机验证 |
 | P0-3 | 门禁决策 | POSIX/进程模型缺口清单 → 选定移植策略（见决策） | 已完成修改 | 主线锁定；首版固定密码表；会话接 Kolibri 本机命令行（非仅 exec） |
-| P1-1 | 兼容层 | 最小 POSIX / 网络 / 用户 / 熵源 shim | 未开始 | 注意：P0-2 已有最小 socket；passwd 桩按「固定密码表」；PTY/管道要能喂本机 shell |
-| P1-2 | 依赖 | zlib（已有）+ LibreSSL/OpenSSL 或 `--without-openssl` 路径 | 未开始 | 注意：`--without-openssl` 仅冒烟；正线仍 LibreSSL；备选 Dropbear **不提前开工** |
-| P1-3 | 客户端 MVP | OpenSSH `ssh` 能连出到外部 OpenSSH 服务器 | 未开始 | |
-| P2-1 | 服务端 MVP | `sshd` 监听并接受外部连接（密码或公钥其一） | 未开始 | 注意：首版 **密码表**（非公钥）；privsep 弱化补丁仍必需 |
-| P2-2 | 会话 | 伪终端 / shell / 基本通道（exec、可选 scp/sftp） | 未开始 | 注意：目标是接到 **Kolibri 本机命令行**（如 `/sys/cmd` / 系统 shell），不是只做 remote-exec |
+| P1-1 | 兼容层 | 最小 POSIX / 网络 / 用户 / 熵源 shim | 已完成修改 | socket 补 getsockopt/setsockopt/select/poll/fcntl；熵/静态 passwd/fork 桩/openpty 骨架；`/sys/settings/ssh/`；`kos_posix_test` 编过 |
+| P1-2 | 依赖 | zlib（已有）+ LibreSSL/OpenSSL 或 `--without-openssl` 路径 | 未开始 | 注意：链接时加 `-I ports/kos-posix/include`；`kos_entropy_bytes` 对接 libcrypto RAND |
+| P1-3 | 客户端 MVP | OpenSSH `ssh` 能连出到外部 OpenSSH 服务器 | 未开始 | 注意：configure 注入 kos-posix；客户端可不 `fork` |
+| P2-1 | 服务端 MVP | `sshd` 监听并接受外部连接（密码或公钥其一） | 未开始 | 注意：首版 **密码表** + `kos_passwd_check`；`kos_process_spawn_worker` 待实现；privsep 弱化 |
+| P2-2 | 会话 | 伪终端 / shell / 基本通道（exec、可选 scp/sftp） | 未开始 | 注意：`openpty` 现为假句柄；须接到 **Kolibri 本机命令行**（`/sys/cmd`） |
 | P3-1 | 加固与裁剪 | 算法集、配置文件、host key、文档与镜像集成 | 未开始 | |
 | P3-2 | 验收 | VM 双向联通测试清单全部通过 | 未开始 | |
 
@@ -220,7 +220,7 @@ git submodule update --init --depth 1
 
 ### P1-1 — 最小兼容层 `kos-posix`
 
-**状态：** 未开始
+**状态：** 已完成修改
 
 **注意：** P0-1 核实顺序：socket(75) → select/fcntl → 熵 → passwd → 线程代 fork → PTY 冒充。官方网络程序参照 `tcpserv`/`ftpd` 的 mcall + 事件 23/40。**P0-3：** passwd 桩 = 固定密码表；会话 I/O 需能对接本机 cmd（为 P2-2 预留）。
 
@@ -238,6 +238,10 @@ git submodule update --init --depth 1
 **涉及路径：** `ports/kos-posix/**`
 
 **验收：** 独立测试程序覆盖 listen/accept 与 connect；熵源可取出不少于 32 字节看起来非恒定数据。
+
+**对其它条目的影响：** P1-2/P1-3 交叉编译须把 `ports/kos-posix/include` 置于 newlib 头之前；P2-1 用 `kos_passwd_check` 与 `kos_process_spawn_worker`（当前 ENOSYS）；P2-2 替换 `openpty` 假句柄为 console/管道后端。
+
+**落地简述：** 扩展 `ports/kos-posix`：`getsockopt`/`setsockopt`（含 `SO_NONBLOCK` 用户态回退）、`select`/`poll`（syscall 40 `KSYS_EVM_STACK` + 23 超时）、`fcntl`、`kos_entropy_bytes`（seed.inc 风格混采）、静态 `getpwnam`/`kos_passwd_check`、`fork`→`ENOSYS`、`openpty` 骨架；路径常量 `/sys/settings/ssh/`；`scripts/build-tcp-echo.ps1` 编出 `kos_posix_test`。故意未做：`users.ini` 运行时解析、真 PTY、sshd 线程 worker。
 
 ---
 
