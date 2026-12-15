@@ -1,6 +1,6 @@
 # Plan：将 OpenSSH 移植到 KolibriOS
 
-**状态总览：** P0-1 / P0-2 已完成修改（P0-2 宿主机侧闭环已通；guest 内 echo 实机联通待开机验证）  
+**状态总览：** P0-1～P0-3 已完成修改（P0-2 guest 内 echo 实机联通仍待开机验证）  
 **目标：** 在 KolibriOS 上运行可用的 OpenSSH **客户端**与 **服务端**（`ssh` / `sshd`），并在本机 VirtualBox 虚拟机中完成联通验证。  
 **工作区：** `I:\projects\kolibri-os-openssh-project`（已 `git init` + shallow submodule）  
 **测试 VM：** `I:\vms\KolibriOS`（VirtualBox 名 `KolibriOS`，NAT + Am79C973）
@@ -13,12 +13,12 @@
 |----|------|------|------|------------------------|
 | P0-1 | 调研基线 | 拉齐上游源码 / 现有 SSH / 工具链与网络能力 | 已完成修改 | 钉 OpenSSH 9.9p2；两 submodule + sparse；`docs/baseline.md` |
 | P0-2 | 环境 | 安装 kos32-gcc + SDK，打通「Hello + TCP echo」闭环 | 已完成修改 | 工具链+SDK；`kos-posix` socket75；编出 hello/tcp_echo；NAT 2222/22222；共享夹 kosbuild。guest 内实机 echo 联通待开机验证 |
-| P0-3 | 门禁决策 | POSIX/进程模型缺口清单 → 选定移植策略（见决策） | 未开始 | 注意：P0-2 已证明 kos32-gcc 可编 C + 动态 libc.dll；可做门禁决策 |
-| P1-1 | 兼容层 | 最小 POSIX / 网络 / 用户 / 熵源 shim | 未开始 | 注意：P0-2 已有最小 `ports/kos-posix` socket；本条在其上补 select/fcntl/熵/passwd 等，勿另起一套 |
-| P1-2 | 依赖 | zlib（已有）+ LibreSSL/OpenSSL 或 `--without-openssl` 路径 | 未开始 | 注意：`--without-openssl` 仅冒烟（ed25519/curve25519/chacha）；正线仍 LibreSSL |
+| P0-3 | 门禁决策 | POSIX/进程模型缺口清单 → 选定移植策略（见决策） | 已完成修改 | 主线锁定；首版固定密码表；会话接 Kolibri 本机命令行（非仅 exec） |
+| P1-1 | 兼容层 | 最小 POSIX / 网络 / 用户 / 熵源 shim | 未开始 | 注意：P0-2 已有最小 socket；passwd 桩按「固定密码表」；PTY/管道要能喂本机 shell |
+| P1-2 | 依赖 | zlib（已有）+ LibreSSL/OpenSSL 或 `--without-openssl` 路径 | 未开始 | 注意：`--without-openssl` 仅冒烟；正线仍 LibreSSL；备选 Dropbear **不提前开工** |
 | P1-3 | 客户端 MVP | OpenSSH `ssh` 能连出到外部 OpenSSH 服务器 | 未开始 | |
-| P2-1 | 服务端 MVP | `sshd` 监听并接受外部连接（密码或公钥其一） | 未开始 | 注意：privsep 无法 configure 关；需补丁 + 非 root/`DISABLE_FD_PASSING` 策略 |
-| P2-2 | 会话 | 伪终端 / shell / 基本通道（exec、可选 scp/sftp） | 未开始 | |
+| P2-1 | 服务端 MVP | `sshd` 监听并接受外部连接（密码或公钥其一） | 未开始 | 注意：首版 **密码表**（非公钥）；privsep 弱化补丁仍必需 |
+| P2-2 | 会话 | 伪终端 / shell / 基本通道（exec、可选 scp/sftp） | 未开始 | 注意：目标是接到 **Kolibri 本机命令行**（如 `/sys/cmd` / 系统 shell），不是只做 remote-exec |
 | P3-1 | 加固与裁剪 | 算法集、配置文件、host key、文档与镜像集成 | 未开始 | |
 | P3-2 | 验收 | VM 双向联通测试清单全部通过 | 未开始 | |
 
@@ -71,27 +71,25 @@
 
 ---
 
-## 策略决策（P0-3 必须显式选定）
+## 策略决策（P0-3 — 已选定）
 
-### 推荐主线：**OpenSSH Portable + Kolibri 兼容层 + 单进程/弱 privsep 改造**
+### ✅ 技术路线（已锁定）：**OpenSSH Portable + Kolibri 兼容层 + 单进程/弱 privsep 改造**
 
-理由：需求明确点名 OpenSSH；客户端可先以较少进程假设落地；服务端在无法真正 `fork` 时，改为：
+- **版本：** OpenSSH Portable **9.9p2** / tag `V_9_9_P2`（P0-1 已钉）。
+- **进程模型：** 无真正 `fork` 时，用单进程 accept 循环，或 Kolibri **线程/新任务**做每连接 worker；强制 privsep **打补丁弱化/旁路**（安全降级，文档标明）。
+- **备选（Dropbear / 扩 asm SSH / 长期 only `--without-openssl`）：不提前开工**；仅当主线在 P1 长期卡死再评估。
 
-- 单进程 accept 循环；或
-- 用 Kolibri **新建线程/新任务**模拟「每连接一个 worker」；
-- 将现代 OpenSSH 强制 privsep 路径 **打补丁弱化/旁路**（接受安全降级，文档标明）。
+### ✅ 首版认证方式（已锁定）：**固定密码表**（最快落地）
 
-**已选定（P0-1）：** OpenSSH Portable **9.9p2** / tag `V_9_9_P2`（`third_party/openssh-portable`）。
+- 形态对齐 ftpd：`users.ini` / 静态表 → `getpwnam` 等桩；明文或简单哈希均可，首版优先可跑通。
+- **公钥认证延后**（P2 之后或加固阶段再加）。
+- 默认测试账号与口令在部署文档写明，并警告勿用于公网。
 
-### 备选缓冲（仅当主线在 P1 卡死）
+### ✅ 会话 / shell 后端（已锁定）：**接入 Kolibri 本机命令行**
 
-| 方案 | 何时启用 | 说明 |
-|------|----------|------|
-| **Dropbear** 先做双向 MVP | OpenSSH 因 privsep/fork 长期无法链接运行 | 体积小、嵌入式友好；**不替代**最终 OpenSSH 目标，只作风险缓冲与联调参照 |
-| 扩展官方 asm SSH + 自研最小 server | 仅需「能连」且放弃 OpenSSH 兼容 | **偏离需求**，需用户书面确认才转 |
-| 只用 `--without-openssl` | LibreSSL 移植过重 | 算法面极窄，可作早期编译冒烟，不可作最终交付 |
-
-**默认按主线推进；备选不提前开工。**
+- 目标：SSH 交互会话接到系统自带命令行体验（优先 `/sys/cmd` 或发行镜像中的等价 shell），而不是「仅 remote-exec 一条命令」。
+- 实现上允许首版用管道/console 冒充 PTY，但通道语义仍是交互 shell（stdin/stdout 接到本机 cmd）。
+- 具体二进制路径在 P2-2 对照镜像再钉死；若 `/sys/cmd` 不可用，改接到同镜像默认 shell，不降级为仅 exec（除非用户再改决策）。
 
 ---
 
@@ -202,9 +200,9 @@ git submodule update --init --depth 1
 
 ### P0-3 — 门禁决策
 
-**状态：** 未开始
+**状态：** 已完成修改
 
-**注意：** OpenSSH 版本已钉 **V_9_9_P2**；缺口核实见 baseline；P0-2 工具链与最小 socket 已可用。本节只需勾选主线/认证/shell，不必再选 tag。
+**注意：** OpenSSH 版本已钉 **V_9_9_P2**；缺口核实见 baseline；P0-2 工具链与最小 socket 已可用。
 
 **做什么：**
 
@@ -214,13 +212,17 @@ git submodule update --init --depth 1
 
 **验收：** 决策写入本节，后续条目不再摇摆。
 
+**对其它条目的影响：** P1-1 passwd/PTY 按密码表 + 本机 shell 管道设计；P2-1 首版只做密码；P2-2 必须接 Kolibri 命令行；公钥与 Dropbear 不进当前冲刺。
+
+**落地简述：** 用户确认：技术路线按推荐主线；认证用最快落地的固定密码表；会话从一开始就接到操作系统本机命令行（非仅 exec）。已写入上文「策略决策」三节。
+
 ---
 
 ### P1-1 — 最小兼容层 `kos-posix`
 
 **状态：** 未开始
 
-**注意：** P0-1 核实顺序：socket(75) → select/fcntl → 熵 → passwd → 线程代 fork → PTY 冒充。官方网络程序参照 `tcpserv`/`ftpd` 的 mcall + 事件 23/40。
+**注意：** P0-1 核实顺序：socket(75) → select/fcntl → 熵 → passwd → 线程代 fork → PTY 冒充。官方网络程序参照 `tcpserv`/`ftpd` 的 mcall + 事件 23/40。**P0-3：** passwd 桩 = 固定密码表；会话 I/O 需能对接本机 cmd（为 P2-2 预留）。
 
 **做什么（按优先级）：**
 
@@ -278,14 +280,14 @@ git submodule update --init --depth 1
 
 **状态：** 未开始
 
-**注意：** P0-1：privsep **无** configure 关闭开关；关键路径 `privsep_preauth`/`sshd-session`/`monitor*.c`。可用非 root、`--disable-fd-passing`、`--with-sandbox=no` 弱化，仍须补丁。
+**注意：** P0-1：privsep **无** configure 关闭开关；关键路径 `privsep_preauth`/`sshd-session`/`monitor*.c`。可用非 root、`--disable-fd-passing`、`--with-sandbox=no` 弱化，仍须补丁。**P0-3：** 首版认证 = **固定密码表**（公钥延后）。NAT 预留端口见 build-env（宿主机 `22222`→guest `22`）。
 
 **做什么：**
 
 1. 补丁：绕过/重写依赖 `fork`+privsep 的启动路径；监听 `0.0.0.0:22`（或可配置端口）。
 2. Host key 生成与固定路径（如 `/etssh/` 或 `/sys/settings/ssh/`——实现时统一并写进文档）。
-3. 认证：实现首版选定方式（公钥文件或密码表）。
-4. VirtualBox：配置 NAT 端口转发；宿主机 `ssh -p 2222 user@127.0.0.1` 连入。
+3. 认证：实现首版选定方式（**固定密码表**）。
+4. VirtualBox：配置 NAT 端口转发；宿主机 `ssh -p 22222 user@127.0.0.1` 连入。
 
 **验收：** 宿主机用 OpenSSH 客户端连入 KolibriOS 上的 `sshd`，认证成功。
 
@@ -295,13 +297,15 @@ git submodule update --init --depth 1
 
 **状态：** 未开始
 
+**注意：** **P0-3 已锁定**：交互会话必须接到 **Kolibri 本机命令行**（优先 `/sys/cmd`）；不得默认降级为仅 remote-exec。PTY 可用管道/console 冒充，但用户体验应是可打命令的 shell。
+
 **做什么：**
 
-1. 将已认证会话接到 Kolibri shell 或允许 `exec` 单一命令。
-2. 视工作量启用 `scp` 或内置 sftp（可降级为「仅 exec」并在文档标明）。
+1. 将已认证会话接到 Kolibri 本机命令行（交互 stdin/stdout）。
+2. 视工作量启用 `scp` 或内置 sftp（可后置；**不可**用「仅 exec」替代本条 shell 目标）。
 3. 多连接：确认第二路并发连接不崩溃（哪怕串行处理）。
 
-**验收：** 交互或非交互命令可用；断开后服务仍可接受新连接。
+**验收：** 交互命令行可用；断开后服务仍可接受新连接。
 
 ---
 
