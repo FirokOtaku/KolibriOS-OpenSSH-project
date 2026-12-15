@@ -1,0 +1,24 @@
+# 临时目录内容保留文件夹本身
+tmp/**
+!tmp/.gitkeep
+
+# IDE / 本地环境
+.idea/
+*.vbox-prev
+
+# 本机 Agent 约定，不入库
+AGENTS.md
+
+# 常见本地/构建噪音
+*.o
+*.obj
+*.map
+*.exe
+*.dll
+*.kex
+.DS_Store
+Thumbs.db
+
+# patches / ports 占位目录
+!patches/.gitkeep
+!scripts/.gitkeep

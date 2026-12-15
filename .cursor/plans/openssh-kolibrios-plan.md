@@ -1,0 +1,386 @@
+# Plan：将 OpenSSH 移植到 KolibriOS
+
+**状态总览：** P0-1 / P0-2 已完成修改（P0-2 宿主机侧闭环已通；guest 内 echo 实机联通待开机验证）  
+**目标：** 在 KolibriOS 上运行可用的 OpenSSH **客户端**与 **服务端**（`ssh` / `sshd`），并在本机 VirtualBox 虚拟机中完成联通验证。  
+**工作区：** `I:\projects\kolibri-os-openssh-project`（已 `git init` + shallow submodule）  
+**测试 VM：** `I:\vms\KolibriOS`（VirtualBox 名 `KolibriOS`，NAT + Am79C973）
+
+---
+
+## 进度表
+
+| ID | 阶段 | 标题 | 状态 | 落地简述 / 跨条目影响 |
+|----|------|------|------|------------------------|
+| P0-1 | 调研基线 | 拉齐上游源码 / 现有 SSH / 工具链与网络能力 | 已完成修改 | 钉 OpenSSH 9.9p2；两 submodule + sparse；`docs/baseline.md` |
+| P0-2 | 环境 | 安装 kos32-gcc + SDK，打通「Hello + TCP echo」闭环 | 已完成修改 | 工具链+SDK；`kos-posix` socket75；编出 hello/tcp_echo；NAT 2222/22222；共享夹 kosbuild。guest 内实机 echo 联通待开机验证 |
+| P0-3 | 门禁决策 | POSIX/进程模型缺口清单 → 选定移植策略（见决策） | 未开始 | 注意：P0-2 已证明 kos32-gcc 可编 C + 动态 libc.dll；可做门禁决策 |
+| P1-1 | 兼容层 | 最小 POSIX / 网络 / 用户 / 熵源 shim | 未开始 | 注意：P0-2 已有最小 `ports/kos-posix` socket；本条在其上补 select/fcntl/熵/passwd 等，勿另起一套 |
+| P1-2 | 依赖 | zlib（已有）+ LibreSSL/OpenSSL 或 `--without-openssl` 路径 | 未开始 | 注意：`--without-openssl` 仅冒烟（ed25519/curve25519/chacha）；正线仍 LibreSSL |
+| P1-3 | 客户端 MVP | OpenSSH `ssh` 能连出到外部 OpenSSH 服务器 | 未开始 | |
+| P2-1 | 服务端 MVP | `sshd` 监听并接受外部连接（密码或公钥其一） | 未开始 | 注意：privsep 无法 configure 关；需补丁 + 非 root/`DISABLE_FD_PASSING` 策略 |
+| P2-2 | 会话 | 伪终端 / shell / 基本通道（exec、可选 scp/sftp） | 未开始 | |
+| P3-1 | 加固与裁剪 | 算法集、配置文件、host key、文档与镜像集成 | 未开始 | |
+| P3-2 | 验收 | VM 双向联通测试清单全部通过 | 未开始 | |
+
+---
+
+## 需求理解（成功标准）
+
+1. **入站：** 在 KolibriOS 上启动 OpenSSH Server，宿主机或其他机器可用标准 `ssh` 客户端连入。
+2. **出站：** 在 KolibriOS 上运行 OpenSSH Client，可连到外部 SSH 服务器并完成交互式会话（至少命令执行或简易 shell）。
+3. **可复现：** 交叉编译、部署到 VM、配置与测试步骤可文档化；临时产物进 `tmp/YYMMdd …`。
+
+非目标（首版可不做，除非后续加条目）：
+
+- 完整 privilege separation / sandbox 与 Linux 同级安全模型
+- PAM、Kerberos、GSSAPI、systemd socket activation
+- IPv6、完整 SFTP 子系统、端口转发全套、ssh-agent 转发
+- 合入上游 KolibriOS 官方主干（可作为后续贡献路径）
+
+---
+
+## 现状分析（调研结论）
+
+### KolibriOS 平台
+
+- 32-bit x86，内核与大量程序为 FASM；官方声明 **并非完整 POSIX/UNIX**。
+- 有用户态 **BSD 风格 Socket**（系统调用 75：`socket/bind/listen/accept/connect/send/recv/...`），已有 `ftpd`、`ftpc`、`telnet`、`tcpserv` 等网络程序。
+- C 开发主路径：`kos32-gcc` + 改造过的 **newlib**；另有 TCC；SDK 含 **zlib**、SDL、newlib 等。
+- 加密相关：官方 SDK **未见 LibreSSL/OpenSSL**；社区有 **mbedTLS** 移植（`kos_mbedtls`），但 OpenSSH 默认依赖 OpenSSL/LibreSSL API，不能直接替换。
+
+### 已有「SSH」不是 OpenSSH
+
+- 路径：上游 `programs/network/ssh/`（汇编 `ssh.asm` + `sshlib_*.inc`）。
+- 体积约 **8 KiB**，为**原生客户端**，支持算法协商、ChaCha20-Poly1305 等。
+- **无 OpenSSH 协议栈兼容目标的服务端**；不能当作本需求的交付物，但可作为「协议/联调对照」与「网络 UI 交互参考」。
+
+### OpenSSH 对 OS 的硬依赖（移植阻力）
+
+| 能力 | OpenSSH 期望 | KolibriOS 现实 | 影响 |
+|------|--------------|----------------|------|
+| 进程 | `fork`/`exec`/`wait`、多二进制 privsep | 线程/任务槽，非 Unix 进程树 | **阻塞** `sshd` 现代架构 |
+| 用户与权限 | uid/gid、passwd、privsep 用户、chroot | 无标准 Unix 用户模型 | **阻塞** 认证与 privsep |
+| PTY | `openpty` / 会话 tty | 无标准伪终端 | **阻塞** 交互 shell |
+| Socket | BSD sockets + `select`/`poll`/`fcntl` | **核实：** 内核 syscall 75 有；**newlib 无** `sys/socket.h` / select / fcntl 实现 | 高风险 → kos-posix 必补 |
+| 文件系统 | `/etc/ssh`、`~/.ssh`、原子写、权限位 | **核实：** 文件 I/O 有；chmod/权限仅仿真 | 中风险 |
+| 熵 | `/dev/urandom` 或 prngd | **核实：** 无设备；可参考官方 `seed.inc` 混采 | 高风险 |
+| 加密库 | LibreSSL/OpenSSL（或大幅削减的 `--without-openssl`） | **核实：** SDK 无 OpenSSL；有 zlib 源；`--without-openssl` 仅冒烟 | 高工作量 |
+| 信号/闹钟 | `SIGCHLD`、`alarm` 等 | **核实：** 无真异步信号（`_kill_r`→EPERM） | 中风险 |
+
+结论：这是 **「带兼容层的大型移植」**，不是配置开关级别的移植。P0-1 已确认 **不能只链现有 newlib**；必须先做门禁决策（P0-3），再写 `kos-posix`。
+
+---
+
+## 策略决策（P0-3 必须显式选定）
+
+### 推荐主线：**OpenSSH Portable + Kolibri 兼容层 + 单进程/弱 privsep 改造**
+
+理由：需求明确点名 OpenSSH；客户端可先以较少进程假设落地；服务端在无法真正 `fork` 时，改为：
+
+- 单进程 accept 循环；或
+- 用 Kolibri **新建线程/新任务**模拟「每连接一个 worker」；
+- 将现代 OpenSSH 强制 privsep 路径 **打补丁弱化/旁路**（接受安全降级，文档标明）。
+
+**已选定（P0-1）：** OpenSSH Portable **9.9p2** / tag `V_9_9_P2`（`third_party/openssh-portable`）。
+
+### 备选缓冲（仅当主线在 P1 卡死）
+
+| 方案 | 何时启用 | 说明 |
+|------|----------|------|
+| **Dropbear** 先做双向 MVP | OpenSSH 因 privsep/fork 长期无法链接运行 | 体积小、嵌入式友好；**不替代**最终 OpenSSH 目标，只作风险缓冲与联调参照 |
+| 扩展官方 asm SSH + 自研最小 server | 仅需「能连」且放弃 OpenSSH 兼容 | **偏离需求**，需用户书面确认才转 |
+| 只用 `--without-openssl` | LibreSSL 移植过重 | 算法面极窄，可作早期编译冒烟，不可作最终交付 |
+
+**默认按主线推进；备选不提前开工。**
+
+---
+
+## 建议仓库布局（落地后）
+
+```text
+kolibri-os-openssh-project/
+  AGENTS.md
+  docs/                     # 构建、部署、测试说明
+  .cursor/plans/            # 本 Plan
+  third_party/              # 浅克隆 submodule / 或 release 解压目录（见下）
+    kolibrios/              # submodule --depth 1（可再配合 sparse-checkout）
+    openssh-portable/       # 优先：打 tag 的 shallow submodule；或官方 release tar
+    libressl/               # 同上（若走 OpenSSL API 依赖）
+  ports/
+    kos-posix/              # 兼容层：socket/select/passwd/pty/entropy/进程
+    libressl-kos/           # 或 openssl-kos（我们的补丁与构建脚本，不塞进上游树）
+  patches/                  # 对 third_party 的 quilt/git apply 补丁（可选）
+  scripts/                  # 下载、交叉编译、注入镜像、VBox 辅助
+  tmp/                      # 仅临时：YYMMdd 需求名称/
+```
+
+### 上游引入方式：shallow submodule（推荐），不用重历史 subtree
+
+我们只需要「能面向 KolibriOS 编译的一份源码」，**不需要**上游完整 commit 历史。结论：
+
+| 方式 | 能否 `--depth 1` | 是否推荐 | 说明 |
+|------|------------------|----------|------|
+| **git submodule + shallow** | **可以** | **首选** | `git submodule add --depth 1 <url> <path>`；本机 Git 2.51 完全支持 |
+| 官方 **release tarball** | 无 git 历史 | OpenSSH/LibreSSL 很合适 | 版本钉死、体积小；补丁放在 `patches/` |
+| **git subtree** | 基本帮不上忙 | **不推荐** | `subtree add` 会把上游提交并进本仓历史，又大又吵；和「只要源码」目标相反 |
+| 手工 `git clone --depth 1` 进 `third_party/` 但不登记 | 可以 | 仅本地试跑 | 别人/CI 无法复现，除非再写成脚本 |
+
+**Submodule 浅克隆示例（本仓 `git init` 之后）：**
+
+```powershell
+# 需要代理时先设 HTTP(S)_PROXY / ALL_PROXY（见 AGENTS.md）
+git submodule add --depth 1 --branch main https://github.com/KolibriOS/kolibrios.git third_party/kolibrios
+# OpenSSH tag 用 clone --depth 1 --branch V_9_9_P2 再登记 submodule（git submodule add --branch 对 tag 易失败）
+git clone --depth 1 --branch V_9_9_P2 https://github.com/openssh/openssh-portable.git third_party/openssh-portable
+```
+
+后续在新克隆本仓时保持浅拉：
+
+```powershell
+git clone --recurse-submodules --shallow-submodules <本仓url>
+# 或已有克隆：
+git submodule update --init --depth 1
+```
+
+可在 `.gitmodules` 里为各模块加 `shallow = true`，避免以后误拉全历史。
+
+**KolibriOS 体积：** 即便 `--depth 1`，单 revision 工作树仍可能很大。若只关心网络/SDK，P0 起优先对 `third_party/kolibrios` 做 **sparse-checkout**（例如只检出 `contrib/sdk`、`programs/network`、`build.txt` 等），shallow + sparse 可叠用。
+
+**补丁策略：** 不要在 submodule 工作树里长期「脏改」当正式方案；移植改动放 `ports/` + `patches/`，构建脚本再 apply，这样 `git submodule update` 仍干净。
+
+**注意：** 浅克隆绑定的是「某一个 tip/tag 的快照」。以后若要换 OpenSSH 小版本，用 `git submodule update --remote` 前先确认该远程仍按 depth 拉取，或直接改 `.gitmodules` 的 branch/tag 后 `--depth 1` 重新 init。
+
+---
+
+## 分条目落地说明
+
+### P0-1 — 调研基线
+
+**状态：** 已完成修改
+
+**做什么：**
+
+1. 以 **shallow submodule（`--depth 1`）** 或 release tar 引入上游（见上节）；不要用会灌全历史的 subtree：
+   - `https://github.com/KolibriOS/kolibrios`（建议再加 sparse-checkout：至少 `contrib/sdk`、`programs/network/{ssh,ftpd,tcpserv}`、`build.txt`）
+   - OpenSSH Portable 选定 **release tag** 浅拉或官方 tarball
+2. 阅读现有 asm SSH 能力边界（仅 client、算法、UI）。
+3. 盘点 newlib 已暴露的 socket / 文件 / 时间 API（对照 OpenSSH `configure` 检查项）。
+4. 输出缺口表（补全本 Plan「硬依赖」表中的「核实」列）。
+
+**涉及路径：** `tmp/…`、`third_party/`、`.gitmodules`、`docs/baseline.md`（新建）
+
+**验收：** 有一页基线文档：选定 OpenSSH 版本、工具链下载 URL、缺口列表；上游以浅克隆/tarball 方式落在 `third_party/`。
+
+**对其它条目的影响：** P0-2 必须按 baseline 的 FTP URL 装工具链，且 TCP 示例不能假设 newlib 有 socket；P0-3 可直接勾选已钉版本与主线；P1-1/P1-2/P2-1 见进度表「注意」列与 `docs/baseline.md`。
+
+**落地简述：** `git init`；挂 `third_party/openssh-portable`（V_9_9_P2）与 `third_party/kolibrios`（shallow+sparse，含 network.inc）；SubAgent 调研 asm SSH / newlib / configure；写出并润色 `docs/baseline.md`；补全本 Plan 硬依赖核实列。故意未做：未 commit、未装工具链（属 P0-2）。
+
+---
+
+### P0-2 — 交叉编译与 VM 闭环
+
+**状态：** 已完成修改
+
+**注意：** P0-1 已确认 newlib **无** socket C API。Hello/TCP echo 须直接封装 syscall 75，或先落最小 `ports/kos-posix` socket；工具链包用 `docs/baseline.md` 中的 `msys-kos32-5.4.0.7z` + `sdk-28-10-16.7z`。
+
+**做什么：**
+
+1. 按上游 `build.txt` 安装 **kos32-gcc**（Windows 包路径约定注意；本机可放在 `C:\environments` 下并记录实际路径）。
+2. 拉取 SDK（newlib、zlib 等）。
+3. 编写最小 C 程序：TCP listen + echo 或 connect + send；部署进 VM 验证网卡与端口。
+4. 确认 VM NAT：若需宿主机连入 guest `sshd`，用 `VBoxManage` 加端口转发（例如宿主机 `2222` → guest `22`）；出站测试可先用 NAT。
+
+**涉及路径：** `scripts/`、`tmp/YYMMdd 安装kos32-toolchain/`、`ports/kos-posix/examples/`
+
+**验收：** VM 内自写 echo 服务可从宿主机或另一端连通；编译命令写入 `docs/build-env.md`。
+
+**对其它条目的影响：** P1-1 应扩展现有 `ports/kos-posix`（勿重写 socket）；P0-3 可基于本条工具链证据做决策。guest 实机 echo 验证结果若失败，优先查 libc.dll 路径与 VBoxGuest 共享夹。
+
+**落地简述：** 安装 `msys-kos32-5.4.0` + `sdk-28-10-16` 到 `C:\environments\…`；补齐 cc1 所需 32 位 DLL；落地 `ports/kos-posix`（syscall 75）与 `scripts/build-tcp-echo.ps1`，编出 `hello`/`tcp_echo`；写 `docs/build-env.md`；NAT `2222→2222`、`22222→22`；共享夹 `kosbuild`。故意未做：未在开机 guest 内点跑并完成宿主机↔echo 联通实测（需人工/下一回合开 VM）。
+
+---
+
+### P0-3 — 门禁决策
+
+**状态：** 未开始
+
+**注意：** OpenSSH 版本已钉 **V_9_9_P2**；缺口核实见 baseline；P0-2 工具链与最小 socket 已可用。本节只需勾选主线/认证/shell，不必再选 tag。
+
+**做什么：**
+
+1. 根据 P0-1/P0-2 证据，在本 Plan「策略决策」中勾选最终方案（主线 / 是否启用 Dropbear 缓冲）。
+2. 明确 **首版认证方式**（建议：先公钥或固定密码表，二选一）。
+3. 明确 **shell 后端**（Kolibri `/sys/cmd`、已有 shell、或仅 remote-exec 无交互）。
+
+**验收：** 决策写入本节，后续条目不再摇摆。
+
+---
+
+### P1-1 — 最小兼容层 `kos-posix`
+
+**状态：** 未开始
+
+**注意：** P0-1 核实顺序：socket(75) → select/fcntl → 熵 → passwd → 线程代 fork → PTY 冒充。官方网络程序参照 `tcpserv`/`ftpd` 的 mcall + 事件 23/40。
+
+**做什么（按优先级）：**
+
+1. **网络：** `socket/bind/listen/accept/connect/send/recv/closesocket`、`getsockopt/setsockopt`、非阻塞、`select` 或 `poll` 仿真（若内核无 poll，用事件等待 + 遍历封装）。
+2. **文件与路径：** 打开读写、目录、`/etc/ssh` 约定挂载点（ramdisk 或可写盘）。
+3. **熵：** 熵源接口（内核随机、时间抖动采集或用户态混合）；对接 LibreSSL `RAND` / OpenSSH。
+4. **用户：** 静态 `passwd`/`shadow` 表或 ini；uid 映射为常量。
+5. **进程：**  
+   - 阶段 A：客户端所需最小集（可不 fork）；  
+   - 阶段 B：服务端用「线程/新任务 + 共享监听」替代 `fork`；privsep RPC **砍掉或空实现**并编译期禁用。
+6. **PTY：** 首版可用「管道/控制台重定向」冒充；完整 PTY 单开后续子项。
+
+**涉及路径：** `ports/kos-posix/**`
+
+**验收：** 独立测试程序覆盖 listen/accept 与 connect；熵源可取出不少于 32 字节看起来非恒定数据。
+
+---
+
+### P1-2 — 加密与压缩依赖
+
+**状态：** 未开始
+
+**注意：** P0-1：`--without-openssl` 仅剩 ed25519/curve25519/chacha/aes-ctr；与官方 asm 客户端（需 RSA host key + DH-GEX）**不能互操作**。要对齐官方 `ssh` 冒烟，须有 LibreSSL 或至少 RSA 能力。
+
+**做什么：**
+
+1. 链接 SDK **zlib**（或确认 `--without-zlib` 仅用于冒烟）。
+2. 主路径：移植 **LibreSSL**（或 OpenSSL 1.1.1+/3.x 中更易裁剪者）到 kos32 + newlib。  
+   - 参考 `kos_mbedtls` 的构建方式，但 **保持 OpenSSL API** 供 OpenSSH 链接。
+3. 并行冒烟：`--without-openssl` 仅验证 OpenSSH 其它 OS 适配能编过（不作为交付）。
+
+**涉及路径：** `ports/libressl-kos/` 或 `ports/openssl-kos/`、`tmp/…`
+
+**验收：** 样例程序完成一次 AES/ChaCha 或 RSA/Ed25519 运算；OpenSSH `configure`（交叉）能找到 libcrypto。
+
+---
+
+### P1-3 — OpenSSH 客户端 MVP
+
+**状态：** 未开始
+
+**做什么：**
+
+1. 交叉 `configure` 脚本：host=`i686-kos`/`kos32`，注入 `kos-posix`、禁用不可用特性（PAM、audit、selinux、systemd、privsep 相关等）。
+2. 先产出 `ssh`（及必要时 `ssh-keygen`）。
+3. VM 内：生成密钥或密码登录到局域网/宿主机上的标准 `sshd`；验证命令执行与简单交互。
+
+**涉及路径：** `third_party/openssh-portable/`、`ports/`、`patches/`、`scripts/build-openssh.sh`（或 `.ps1`）
+
+**验收：** 从 KolibriOS 成功 SSH 到外部服务器并执行一条远程命令。
+
+---
+
+### P2-1 — OpenSSH 服务端 MVP
+
+**状态：** 未开始
+
+**注意：** P0-1：privsep **无** configure 关闭开关；关键路径 `privsep_preauth`/`sshd-session`/`monitor*.c`。可用非 root、`--disable-fd-passing`、`--with-sandbox=no` 弱化，仍须补丁。
+
+**做什么：**
+
+1. 补丁：绕过/重写依赖 `fork`+privsep 的启动路径；监听 `0.0.0.0:22`（或可配置端口）。
+2. Host key 生成与固定路径（如 `/etssh/` 或 `/sys/settings/ssh/`——实现时统一并写进文档）。
+3. 认证：实现首版选定方式（公钥文件或密码表）。
+4. VirtualBox：配置 NAT 端口转发；宿主机 `ssh -p 2222 user@127.0.0.1` 连入。
+
+**验收：** 宿主机用 OpenSSH 客户端连入 KolibriOS 上的 `sshd`，认证成功。
+
+---
+
+### P2-2 — 会话与通道
+
+**状态：** 未开始
+
+**做什么：**
+
+1. 将已认证会话接到 Kolibri shell 或允许 `exec` 单一命令。
+2. 视工作量启用 `scp` 或内置 sftp（可降级为「仅 exec」并在文档标明）。
+3. 多连接：确认第二路并发连接不崩溃（哪怕串行处理）。
+
+**验收：** 交互或非交互命令可用；断开后服务仍可接受新连接。
+
+---
+
+### P3-1 — 裁剪、配置与集成
+
+**状态：** 未开始
+
+**做什么：**
+
+1. 收敛算法套件（与现代客户端互通的最小安全集合）。
+2. `sshd_config` / `ssh_config` 默认文件；开机启动方式（手动或加入镜像启动项）。
+3. 可选：打包进自定义 `kolibri.img` / 共享文件夹部署脚本。
+4. 与官方 asm SSH 的关系说明（并存、替代或菜单入口）。
+
+**验收：** 干净 VM 按文档可在 30 分钟内部署并完成双向测试。
+
+---
+
+### P3-2 — 验收清单
+
+**状态：** 未开始
+
+| # | 用例 | 期望 |
+|---|------|------|
+| 1 | Guest → 宿主机 `sshd` | 认证成功，远程命令返回 |
+| 2 | 宿主机 → Guest `sshd`（经端口转发） | 认证成功 |
+| 3 | 错误密码/错误密钥 | 拒绝且服务不崩溃 |
+| 4 | 连接断开重连 | 可再次登录 |
+| 5 |（可选）两路并发 | 至少不崩溃 |
+
+---
+
+## 风险与缓解
+
+| 风险 | 等级 | 缓解 |
+|------|------|------|
+| 无真正 Unix 进程 / privsep | 极高 | 单进程或任务模型补丁；文档声明安全降级 |
+| LibreSSL 移植工作量 | 高 | 先 `--without-openssl` 冒烟；再最小算法集移植；参考 mbedTLS 构建但不混 API |
+| newlib socket 与 `select` 不全 | 高 | 对照 `ftpd`/SDK 封装补齐；必要时直接封装 syscall 75 |
+| FAT 权限导致 OpenSSH 拒绝密钥文件 | 中 | 补丁放宽权限检查或固定安全目录策略 |
+| VM 仅 NAT，入站不通 | 中 | `VBoxManage controlvm`/`modifyvm` 端口转发；或改桥接 |
+| 官方 asm SSH 与 OpenSSH 并存混淆 | 低 | 命名区分（如 `openssh`/`sshd`）并写清文档 |
+| 需求被误解为「增强现有 8KB ssh」 | 低 | 本 Plan 明确必须以 OpenSSH Portable 为源 |
+| 浅克隆后难以 `blame`/查上游旧提交 | 低 | 可接受；需要时对单个仓库临时加深或在线看 GitHub |
+
+---
+
+## 建议实施顺序（给人看的路线图）
+
+```text
+P0 环境与门禁 ──► P1 兼容层+加密+客户端 ──► P2 服务端+会话 ──► P3 打磨验收
+         │                    │
+         └─ 若 P1 卡死 fork/加密 ─► 评估 Dropbear 缓冲（需确认）再回主线
+```
+
+预计难度：**高**。客户端 MVP 相对可期；服务端取决于进程模型补丁质量。不要并行大改内核除非兼容层证明 syscall 不足。
+
+---
+
+## 首轮就可执行的具体动作（不改业务逻辑的开工包）
+
+1. 初始化 git；提交 `AGENTS.md` + 本 Plan（用户要求时再 commit）。
+2. `git submodule add --depth 1 …` 把 kolibrios / openssh（选定 tag）挂到 `third_party/`；KolibriOS 尽量再加 sparse-checkout。OpenSSH 也可改下 release tar 到 `tmp/` 再解压进 `third_party/`。
+3. 安装 kos32 工具链到 `C:\environments\...`，写 `docs/build-env.md`。
+4. 跑通最小 TCP 程序 + VBox 端口转发探测。
+5. 完成 P0-3 决策记录后再动 OpenSSH 源码补丁。
+
+---
+
+## 参考链接
+
+- KolibriOS 官网：https://kolibrios.org  
+- GitHub 镜像：https://github.com/KolibriOS/kolibrios  
+- Wiki：https://wiki.kolibrios.org/wiki/Main_Page  
+- 构建说明：https://github.com/KolibriOS/kolibrios/blob/main/build.txt  
+- 自动构建与网络程序：https://builds.kolibrios.org/en_US/data/programs/network/  
+- Socket API（doxygen）：https://builds.kolibrios.org/doxygen/html/socket_8inc.html  
+- 工具链下载：http://ftp.kolibrios.org/users/Serge/new/Toolchain/  
+- OpenSSH Portable：https://github.com/openssh/openssh-portable  
+- OpenSSH INSTALL / privsep：仓库内 `INSTALL`、`README.privsep`  
+- kos_mbedtls：https://github.com/rgimad/kos_mbedtls  
+- kolibrios-sdk：https://github.com/KolibriOS/kolibrios-sdk  
