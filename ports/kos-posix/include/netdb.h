@@ -31,6 +31,14 @@ struct addrinfo {
 #define EAI_MEMORY 6
 #define EAI_NONAME 8
 
+/* Resolver legacy (OpenSSH getrrsetbyname / res_query stubs). */
+#define HOST_NOT_FOUND 1
+#define TRY_AGAIN 2
+#define NO_RECOVERY 3
+#define NO_DATA 4
+
+extern int h_errno;
+
 struct hostent {
 	char *h_name;
 	char **h_aliases;
@@ -52,5 +60,6 @@ void freeaddrinfo(struct addrinfo *res);
 int getnameinfo(const struct sockaddr *sa, socklen_t salen,
     char *host, socklen_t hostlen, char *serv, socklen_t servlen, int flags);
 struct hostent *gethostbyname(const char *name);
+const char *gai_strerror(int err);
 
 #endif

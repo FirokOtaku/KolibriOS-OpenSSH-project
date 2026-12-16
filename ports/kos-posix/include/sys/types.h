@@ -1,14 +1,22 @@
-#ifndef SYS_TYPES_H
-#define SYS_TYPES_H
+/*
+ * Extend Kolibri newlib sys/types.h (include path puts kos-posix before SDK).
+ */
+#ifndef KOS_POSIX_SYS_TYPES_H
+#define KOS_POSIX_SYS_TYPES_H
 
-#include <stddef.h>
+#include_next <sys/types.h>
+
 #include <stdint.h>
 
-typedef int ssize_t;
-typedef int pid_t;
-typedef unsigned int uid_t;
-typedef unsigned int gid_t;
-typedef long off_t;
-typedef unsigned short mode_t;
+#ifndef u_int8_t
+typedef uint8_t u_int8_t;
+typedef uint16_t u_int16_t;
+typedef uint32_t u_int32_t;
+typedef uint64_t u_int64_t;
+#endif
 
-#endif /* SYS_TYPES_H */
+#ifndef u_short
+typedef uint16_t u_short;
+#endif
+
+#endif /* KOS_POSIX_SYS_TYPES_H */

@@ -20,6 +20,7 @@ struct termios {
 };
 
 #define TCSANOW 0
+#define TCSAFLUSH TCIOFLUSH
 #define TCIFLUSH 1
 #define TCOFLUSH 2
 #define TCIOFLUSH 3
@@ -46,13 +47,44 @@ struct termios {
 #define ISIG 0x0001
 #define ICANON 0x0002
 
+#define VEOF 0
+#define VEOL 1
+#define VERASE 3
+#define VINTR 8
+#define VKILL 9
 #define VMIN 16
+#define VQUIT 10
+#define VSTART 12
+#define VSTOP 13
 #define VTIME 17
-#define VEOL 11
+#define VSUSP 14
+
+#define IXANY 0x800
+#define IXOFF 0x400
+#define NOFLSH 0x80
+#define TOSTOP 0x100
+#define OPOST 0x1
+#define CS7 0x0200
 
 #define B0 0
+#define B50 50
+#define B75 75
+#define B110 110
+#define B134 134
+#define B150 150
+#define B200 200
+#define B300 300
+#define B600 600
+#define B1200 1200
+#define B1800 1800
+#define B2400 2400
+#define B4800 4800
+#define B9600 9600
+#define B19200 19200
 #define B38400 38400
+#define B57600 57600
 #define B115200 115200
+#define B230400 230400
 
 static inline int tcgetattr(int fd, struct termios *t) {
 	(void)fd;

@@ -130,3 +130,22 @@ struct hostent *gethostbyname(const char *name)
 	he.h_name = buf;
 	return &he;
 }
+
+const char *
+gai_strerror(int err)
+{
+	switch (err) {
+	case EAI_AGAIN:
+		return "temporary failure in name resolution";
+	case EAI_FAIL:
+		return "non-recoverable failure in name resolution";
+	case EAI_FAMILY:
+		return "address family not supported";
+	case EAI_MEMORY:
+		return "memory allocation failure";
+	case EAI_NONAME:
+		return "Name or service not known";
+	default:
+		return "unknown error";
+	}
+}

@@ -275,3 +275,17 @@ int getsockopt(int sockfd, int level, int optname, void *optval, socklen_t *optl
     *optlen = sizeof(int);
     return 0;
 }
+
+int getpeername(int sockfd, struct sockaddr *addr, socklen_t *addrlen)
+{
+	(void)sockfd;
+	if (!addr || !addrlen || *addrlen < sizeof(struct sockaddr_in)) {
+		errno = EINVAL;
+		return -1;
+	}
+	memset(addr, 0, sizeof(struct sockaddr_in));
+	((struct sockaddr_in *)addr)->sin_family = AF_INET;
+	*addrlen = sizeof(struct sockaddr_in);
+	errno = ENOTCONN;
+	return -1;
+}

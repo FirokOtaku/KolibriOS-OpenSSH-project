@@ -10,7 +10,7 @@ CMD_WIN="$(wslpath -w "$REPO/scripts/kos32-openssh-cc.cmd")"
 NEWINC_WIN="$(wslpath -w "$REPO/third_party/kolibrios/contrib/sdk/sources/newlib/libc/include")"
 KOSINC_WIN="$(wslpath -w "$KOS/include")"
 AR_WIN="$(wslpath -w "/mnt/c/environments/kos32-gcc/msys/home/autobuild/tools/win32/bin/kos32-ar.exe")"
-RANLIB_WIN="$(wslpath -w "/mnt/c/environments/kos32-gcc/msys/home/autobuild/tools/win32/bin/kos32-ranlib.exe")"
+# kos32 toolchain ships ar but not ranlib; index is optional for our static lib.
 
 mkdir -p "$OBJDIR" "$OUT"
 
@@ -24,6 +24,14 @@ sources=(
   "$KOS/src/kos_pty.c"
   "$KOS/src/kos_netdb.c"
   "$KOS/src/kos_inet.c"
+  "$KOS/stubs/kos_resolv.c"
+  "$KOS/src/kos_mman.c"
+  "$KOS/src/kos_waitpid.c"
+  "$KOS/src/kos_uio.c"
+  "$KOS/src/kos_setsid.c"
+  "$KOS/src/kos_syslog.c"
+  "$KOS/src/kos_langinfo.c"
+  "$KOS/src/kos_kill.c"
 )
 
 objs_win=()
@@ -40,5 +48,4 @@ lib_win="$(wslpath -w "$OUT/libkos_posix.a")"
 rm -f "$OUT/libkos_posix.a"
 obj_list="${objs_win[*]}"
 cmd.exe /c "$AR_WIN rcs $lib_win $obj_list"
-cmd.exe /c "$RANLIB_WIN $lib_win"
 echo "Wrote $OUT/libkos_posix.a"

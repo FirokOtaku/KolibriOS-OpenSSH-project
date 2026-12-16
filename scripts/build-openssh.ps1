@@ -15,7 +15,9 @@ $shScripts = @(
     'scripts/build-openssh.sh',
     'scripts/kos32-openssh-cc.sh',
     'scripts/build-kos-posix-lib.sh',
-    'scripts/configure-openssh-smoke.sh'
+    'scripts/configure-openssh-smoke.sh',
+    'scripts/patch-openssh-kolibri.sh',
+    'scripts/make-ssh-only.sh'
 )
 foreach ($rel in $shScripts) {
     $p = Join-Path $RepoRoot $rel
@@ -50,5 +52,6 @@ Write-Host "Mode: $Mode" -ForegroundColor Cyan
 Write-Host "Logs: tmp\261216_openssh-client-build\logs\" -ForegroundColor Cyan
 
 $wslMode = $Mode
-wsl bash "$((Join-Path $RepoRoot 'scripts/build-openssh.sh') -replace '\\','/')" $wslMode
+$shWsl = (wsl wslpath -a (Join-Path $RepoRoot 'scripts\build-openssh.sh')).Trim()
+wsl bash $shWsl $wslMode
 exit $LASTEXITCODE

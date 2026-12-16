@@ -4,7 +4,7 @@
 #include <sys/time.h>
 #include <sys/types.h>
 
-typedef long fd_mask;
+typedef unsigned long int fd_mask;
 
 #ifndef FD_SETSIZE
 #define FD_SETSIZE 64

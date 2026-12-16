@@ -26,9 +26,21 @@ typedef uint32_t socklen_t;
 
 /* Kolibri network.inc — SO_NONBLOCK is high bit, not POSIX O_NONBLOCK value */
 #define SO_NONBLOCK  (1u << 31)
+#define SO_ERROR     0x1007
+
+#ifndef PF_UNSPEC
+#define PF_UNSPEC 0
+#endif
+#ifndef PF_INET
+#define PF_INET AF_INET
+#endif
 
 #define MSG_PEEK     0x02
 #define MSG_DONTWAIT 0x40
+
+#define SHUT_RD   0
+#define SHUT_WR   1
+#define SHUT_RDWR 2
 
 /*
  * Kolibri sockaddr_in is 18 bytes (sin_zero is 10 bytes in common asm examples).
@@ -57,5 +69,6 @@ ssize_t recv(int sockfd, void *buf, size_t len, int flags);
 int close(int sockfd);
 int setsockopt(int sockfd, int level, int optname, const void *optval, socklen_t optlen);
 int getsockopt(int sockfd, int level, int optname, void *optval, socklen_t *optlen);
+int getpeername(int sockfd, struct sockaddr *addr, socklen_t *addrlen);
 
 #endif /* SYS_SOCKET_H */

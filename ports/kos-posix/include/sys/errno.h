@@ -7,7 +7,10 @@
 #define KOS_POSIX_SYS_ERRNO_H
 
 #define ENOENT       2
+#define ESRCH        3
 #define EINTR        4
+#define EIO          5
+#define EPIPE        32
 #define EAGAIN       11
 #define ENOMEM       12
 #define EACCES       13

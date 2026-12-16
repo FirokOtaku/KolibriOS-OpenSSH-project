@@ -15,6 +15,7 @@ typedef unsigned long sigset_t;
 #define SIGINT 2
 #define SIGQUIT 3
 #define SIGILL 4
+#define SIGSEGV 11
 #define SIGABRT 6
 #define SIGFPE 8
 #define SIGKILL 9
@@ -27,6 +28,14 @@ typedef unsigned long sigset_t;
 #define SIGTSTP 20
 #define SIGUSR1 10
 #define SIGUSR2 12
+#define SIGTTIN 21
+#define SIGTTOU 22
+#define SIGSYS 31
+#define SIGBUS 7
+#define SIGTRAP 5
+#define NSIG 32
+
+int kill(pid_t pid, int sig);
 
 struct sigaction {
 	void (*sa_handler)(int);

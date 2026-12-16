@@ -67,6 +67,11 @@ SITE
 
 export CONFIG_SITE="$WORKDIR/config.site"
 
+# Kolibri/newlib already provides these; avoid OpenSSH redefining them.
+export ac_cv_struct_timespec=yes
+export ac_cv_func_openpty=yes
+export ac_cv_func_pselect=yes
+
 CONFIGURE_ARGS=(
   --host=i686-pc-elf
   --prefix="$WORKDIR/install"
@@ -115,18 +120,31 @@ if ! bash "$OSS/configure" "${CONFIGURE_ARGS[@]}" 2>&1 | tee "$LOGDIR/configure.
   exit 1
 fi
 
-# Patch generated link lines for Kolibri PE + kos-posix objects
+bash "$REPO/scripts/patch-openssh-kolibri.sh" "$WORKDIR"
+
+# Patch generated Makefile for Kolibri PE link + kos-posix static lib.
+KOS_POSIX_LIB="$KOS_POSIX/lib/libkos_posix.a"
+PE_LD_APPEND="-S -T $LDS --image-base 0 -L $SDKLIB -L $VENDOR_LIB"
+KOS_LINK_LIBS="$KOS_POSIX_LIB -lgcc -lc.dll -ldll"
+
 if [[ -f Makefile ]]; then
-  sed -i "s|-static -o|-static -S -T $LDS --image-base 0 -L $SDKLIB -L $VENDOR_LIB -o|g" Makefile || true
-  if ! grep -q 'kos-posix/libkos_posix.a' Makefile 2>/dev/null; then
-    echo "Building kos-posix static library..."
-    (cd "$KOS_POSIX" && bash "$REPO/scripts/build-kos-posix-lib.sh")
+  echo "Building kos-posix static library..."
+  bash "$REPO/scripts/build-kos-posix-lib.sh"
+
+  if ! grep -qF "$PE_LD_APPEND" Makefile 2>/dev/null; then
+    sed -i "s|^\(LDFLAGS=.*\)$|\1 $PE_LD_APPEND|" Makefile || true
+    sed -i "s|^\(LDFLAGS_NOPIE=.*\)$|\1 $PE_LD_APPEND|" Makefile || true
   fi
+  if ! grep -qF "$KOS_POSIX_LIB" Makefile 2>/dev/null; then
+    sed -i "s|^LIBS=$|LIBS=$KOS_LINK_LIBS|" Makefile || true
+  fi
+  echo "Makefile link patch: LIBS=$KOS_LINK_LIBS" | tee "$LOGDIR/makefile-patch.txt"
+
 fi
 
 echo "=== make (continue on error, log symbols) ===" | tee "$LOGDIR/make-head.txt"
 set +e
-make -j"$(nproc 2>/dev/null || echo 2)" 2>&1 | tee "$LOGDIR/make.log"
+make ssh -j"$(nproc 2>/dev/null || echo 2)" 2>&1 | tee "$LOGDIR/make.log"
 MAKE_RC=${PIPESTATUS[0]}
 set -e
 

@@ -1,6 +1,6 @@
 # Plan：将 OpenSSH 移植到 KolibriOS
 
-**状态总览：** P0-1～P0-3、P1-1、P1-2、**P1-3** 已完成修改（P0-2 guest echo 实机待验证；LibreSSL 全量 libcrypto 仍进行中；**`ssh` PE 未链出**）  
+**状态总览：** P0-1～P0-3、P1-1、P1-2、**P1-3** 持续推进（P0-2 guest echo 实机待验证；LibreSSL 全量 libcrypto 仍进行中；**`ssh` PE 仍未链出**，但 `openbsd-compat` 与多数 `ssh` 对象已可编）  
 **目标：** 在 KolibriOS 上运行可用的 OpenSSH **客户端**与 **服务端**（`ssh` / `sshd`），并在本机 VirtualBox 虚拟机中完成联通验证。  
 **工作区：** `I:\projects\kolibri-os-openssh-project`（已 `git init` + shallow submodule）  
 **测试 VM：** `I:\vms\KolibriOS`（VirtualBox 名 `KolibriOS`，NAT + Am79C973）
@@ -16,7 +16,7 @@
 | P0-3 | 门禁决策 | POSIX/进程模型缺口清单 → 选定移植策略（见决策） | 已完成修改 | 主线锁定；首版固定密码表；会话接 Kolibri 本机命令行（非仅 exec） |
 | P1-1 | 兼容层 | 最小 POSIX / 网络 / 用户 / 熵源 shim | 已完成修改 | socket 补 getsockopt/setsockopt/select/poll/fcntl；熵/静态 passwd/fork 桩/openpty 骨架；`/sys/settings/ssh/`；`kos_posix_test` 编过 |
 | P1-2 | 依赖 | zlib（已有）+ LibreSSL/OpenSSL 或 `--without-openssl` 路径 | 已完成修改 | `docs/deps-crypto-zlib.md`；`fetch-libressl`+`libressl-kos`；`zlib_smoke`/`crypto_smoke`；configure 冒烟脚本 |
-| P1-3 | 客户端 MVP | OpenSSH `ssh` 能连出到外部 OpenSSH 服务器 | 已完成修改 | `build-openssh.ps1/.sh` 交叉 configure 已过；`make ssh` 未产出 PE；`docs/openssh-client-mvp.md`；kos-posix 头/netdb 扩充 |
+| P1-3 | 客户端 MVP | OpenSSH `ssh` 能连出到外部 OpenSSH 服务器 | 已完成修改 | configure 稳定；`patch-openssh-kolibri.sh`+Kolibri LDFLAGS/`libkos_posix.a`；`libopenbsd-compat.a` 可出；`make ssh` 卡在少数 `.o`（如 `misc.c`），**尚无 `work/ssh` PE**；VM 未验收；见 `docs/openssh-client-mvp.md` |
 | P2-1 | 服务端 MVP | `sshd` 监听并接受外部连接（密码或公钥其一） | 未开始 | 注意：首版 **密码表** + `kos_passwd_check`；`kos_process_spawn_worker` 待实现；privsep 弱化 |
 | P2-2 | 会话 | 伪终端 / shell / 基本通道（exec、可选 scp/sftp） | 未开始 | 注意：`openpty` 现为假句柄；须接到 **Kolibri 本机命令行**（`/sys/cmd`） |
 | P3-1 | 加固与裁剪 | 算法集、配置文件、host key、文档与镜像集成 | 未开始 | |
@@ -284,7 +284,7 @@ git submodule update --init --depth 1
 
 **验收：** 从 KolibriOS 成功 SSH 到外部服务器并执行一条远程命令。
 
-**落地简述：** `scripts/build-openssh.{ps1,sh}` + `kos32-openssh-cc.{cmd,sh}` + `build-kos-posix-lib.sh`；OpenSSH 交叉 **`configure` 成功**（`tmp/261216_openssh-client-build/work`）；扩展 `kos-posix`（`sys/termios.h`、`netdb`、`signal`、`netinet/*`、`arpa/nameser.h`、`kos_netdb.c`/`kos_inet.c`）；`libkos_posix.a` 可编；`make ssh` **卡在** openbsd-compat 持续缺头/尚未 Kolibri 链接。`docs/openssh-client-mvp.md` 写构建与 VM 待测项。**未**在 guest 验收出站 SSH。**故意未完成：** 可部署 `ssh` PE、`--with-ssl` 正线链接、Makefile 永久补丁、DNS 解析。
+**落地简述：** `build-openssh.*` + `patch-openssh-kolibri.sh` + `make-ssh-only.sh`；Kolibri PE 链接注入（`app-dynamic.lds`、`libkos_posix.a`、`-lc.dll`）；`kos-posix` 大幅扩充（DNS/mman/uio/syslog/termios/errno…）；**`libopenbsd-compat.a` 可归档**；主编译推进至 `misc.c` 等少量阻塞，**尚无 `work/ssh` PE**，VM 未跑 `ssh`。**故意未完成：** 链接与 guest 烟测、`--with-ssl`、DNS 真解析、`initgroups` 等。
 
 **对其它条目的影响：** P2-1 可复用同一 `configure` 缓存与 `kos32-openssh-cc`；须先 **`libcrypto` + ssh 客户端链通** 再叠 `sshd`；P2-2 交互 shell 仍靠 kos-posix PTY/console；P3-2 用例 1 待 `ssh` 二进制 + guest 实测。
 

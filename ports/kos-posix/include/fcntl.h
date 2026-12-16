@@ -1,16 +1,24 @@
 #ifndef KOS_POSIX_FCNTL_H
 #define KOS_POSIX_FCNTL_H
 
-#include <sys/types.h>
+#include_next <fcntl.h>
 
+#ifndef O_NONBLOCK
 #define O_NONBLOCK 0x0004
-#define O_RDONLY   0x0000
-#define O_WRONLY   0x0001
-#define O_RDWR     0x0002
+#endif
 
+#ifndef F_SETFD
+#define F_SETFD 2
+#endif
+#ifndef FD_CLOEXEC
+#define FD_CLOEXEC 1
+#endif
+
+#ifndef F_GETFL
 #define F_GETFL 3
+#endif
+#ifndef F_SETFL
 #define F_SETFL 4
-
-int fcntl(int fd, int cmd, ...);
+#endif
 
 #endif /* KOS_POSIX_FCNTL_H */
