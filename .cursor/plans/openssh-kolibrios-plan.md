@@ -1,6 +1,6 @@
 # Plan：将 OpenSSH 移植到 KolibriOS
 
-**状态总览：** P0-1～P0-3、P1-1、P1-2、**P1-3** 已完成修改。guest 内 LibreSSL 版 MENUET02 `ssh` 已用公钥认证连到宿主机测试 SSH 服务，并执行远程命令 `true`（客户端 Exit status 0，服务端 `session command='true'`）。远端输出 `KOS_SMOKE_SSH_OK` 尚未落到 guest 的 `ssh-stdout.txt`（文件为 0 字节）。P2-1 已完成修改：guest 内 MENUET02 sshd 监听 0.0.0.0:23，宿主机标准 ssh 客户端经 2223 连入，收到 SSH-2.0-OpenSSH_9.9，并用固定密码表完成用户 kos 的密码认证（客户端 Authenticated using "password"，服务端 Kolibri password check ok for user kos）。认证后的会话通道已建立，随后读连接报 No buffer space available，远程命令未执行；会话与本机命令行留给 P2-2。**P2-2 已完成修改**（见进度表与 P2-2 节）。  
+**状态总览：** P0-1～P0-3、P1-1、P1-2、**P1-3** 已完成修改。guest 内 LibreSSL 版 MENUET02 `ssh` 已用公钥认证连到宿主机测试 SSH 服务，并执行远程命令 `true`（客户端 Exit status 0，服务端 `session command='true'`）。远端输出 `KOS_SMOKE_SSH_OK` 尚未落到 guest 的 `ssh-stdout.txt`（文件为 0 字节）。P2-1 已完成修改：guest 内 MENUET02 sshd 监听 0.0.0.0:23，宿主机标准 ssh 客户端经 2223 连入，收到 SSH-2.0-OpenSSH_9.9，并用固定密码表完成用户 kos 的密码认证（客户端 Authenticated using "password"，服务端 Kolibri password check ok for user kos）。认证后的会话通道已建立，随后读连接报 No buffer space available，远程命令未执行；会话与本机命令行留给 P2-2。**P2-2 已完成修改**（见进度表与 P2-2 节）。 **P3-1 已完成修改**：算法集、默认配置、host key、部署脚本与 `docs/deploy-kolibrios-openssh.md`；干净部署下的密码失败/banner 超时已定位并修复（见 P3-1 节）。  
 **目标：** 在 KolibriOS 上运行可用的 OpenSSH **客户端**与 **服务端**（`ssh` / `sshd`），并在本机 VirtualBox 虚拟机中完成联通验证。  
 **工作区：** `I:\projects\kolibri-os-openssh-project`（已 `git init` + shallow submodule）  
 **测试 VM：** `I:\vms\KolibriOS`（VirtualBox 名 `KolibriOS`，NAT + Am79C973）
@@ -19,7 +19,7 @@
 | P1-3 | 客户端 MVP | OpenSSH `ssh` 能连出到外部 OpenSSH 服务器 | 已完成修改 | guest 内 MENUET02 `ssh`（LibreSSL 3.9.1）已连 `10.0.2.2:2221`，公钥认证通过并执行远程命令 `true`，Exit status 0；服务端记录 `session command='true'`。远端 stdout 落盘仍为 0 字节；`dup`/`dup2` 仍是桩，会话改用独立文件 sink。见 `docs/openssh-client-mvp.md` |
 | P2-1 | 服务端 MVP | `sshd` 监听并接受外部连接（密码或公钥其一） | 已完成修改 | guest MENUET02 sshd 监听 :23；宿主机 ssh 经 2223 密码认证成功。认证后会话建立，随后 No buffer space available，远程命令未执行。临时默认 shell 为 `/hd1/1/ssh`，因为 `/sys/cmd` 不存在。 |
 | P2-2 | 会话 | 伪终端 / shell / 基本通道（exec、可选 scp/sftp） | 已完成修改 | 交互会话已接到本机 `/sys/shell`（Shell 0.8.4）：sshd 安装 `ports/kos-console-shim` 的 console.obj shim，创建共享内存 KOSSSHCON，启动 `/sys/shell`，shim 把该 shell 的控制台输入输出接到共享环。客户端看到 `/sys/settings/.shell` 横幅、`ver` 输出 `Shell v0.8.4`、`pwd` 输出 `/RD/1/`、`ls` 列出 RAM 盘并带颜色码。`exit` 或客户端断开后可再次登录交互 shell，remote exec `true` 仍为 Exit 0。此前「托管 Shell 0.8.4 命令集」（kos_nativeshell）不算本条验收。证据 tmp/261217 P2-2 本机shell对接/resume/inter-w1.txt、inter-w2.txt。 |
-| P3-1 | 加固与裁剪 | 算法集、配置文件、host key、文档与镜像集成 | 未开始 | |
+| P3-1 | 加固与裁剪 | 算法集、配置文件、host key、文档与镜像集成 | 已完成修改 | 算法集收敛到 curve25519/group14-sha256、ed25519/rsa-sha2、chacha20-poly1305/aes-ctr、hmac-sha2（etm）；`ports/kos-deploy/` 默认 sshd_config/ssh_config/network.ini 与 startsshd；host key 由 `scripts/make-deploy-fat-linux.sh` 在宿主机生成并放入 FAT 部署盘（私钥不入库）；默认手动 Run `/hd1/1/startsshd`；部署文档含与官方 asm SSH 的并存说明。修复干净部署下 MaxAuthTries 断开后 sshd 崩溃导致的 banner 超时。干净 VM 按文档约 5 分钟完成部署与双向测试。 |
 | P3-2 | 验收 | VM 双向联通测试清单全部通过 | 未开始 | |
 
 ---
@@ -337,7 +337,22 @@ git submodule update --init --depth 1
 
 ### P3-1 — 裁剪、配置与集成
 
-**状态：** 未开始
+**状态：** 已完成修改
+
+**落地简述（2026-12-17）：**
+
+- 算法集：`ports/kos-deploy/sshd_config` 与 `ssh_config` 显式限定 KEX `curve25519-sha256`、`curve25519-sha256@libssh.org`、`diffie-hellman-group14-sha256`；主机密钥 `ssh-ed25519`、`rsa-sha2-512`、`rsa-sha2-256`；加密 `chacha20-poly1305@openssh.com`、`aes128-ctr`、`aes256-ctr`；MAC `hmac-sha2-256/512(-etm)`。实测协商为 curve25519-sha256 + ssh-ed25519 + chacha20-poly1305（`tmp/261217 P3 恢复推进/acceptance-final/case2a-host-to-guest-exec.txt`）。
+- 默认配置：`ports/kos-deploy/sshd_config`（端口 23、host key 路径、仅密码认证、MaxAuthTries 3、LoginGraceTime 60）、`ssh_config`（`Host smoke` 指向宿主机 10.0.2.2:2226，公钥登录）、`network.ini`。
+- host key：`scripts/make-deploy-fat-linux.sh` 在宿主机用 `ssh-keygen` 生成 ed25519/rsa host key，保存在仓库外 `/workspace/sshd-kos-test/guest-keys/`，写入 FAT 部署盘 `/hd1/1/`；私钥与部署盘不入库。
+- 部署方式：`scripts/build-kos-deploy-linux.sh` 构建 startsshd 与 conshim；`scripts/make-deploy-fat-linux.sh` 生成 `tmp/261217_p3_deploy/openssh-deploy.img`，替换 VM 的 FAT 数据盘后用 `tmp/261216_guest-ssh-smoke/start-with-e1000.sh` 启动同一套 QEMU（e1000）。启动方式默认手动 Run `/hd1/1/startsshd`。
+- 文档：`docs/deploy-kolibrios-openssh.md`，含部署步骤、启动方式、与官方 asm SSH（仅客户端）的并存说明、已知限制。
+- 干净部署卡点与修复：
+  - 04:52 干净部署日志里的「Too many authentication attempts exceeded」是客户端连续 3 次发送空/错误密码（例如交互式 ssh 无终端时），日志中没有 `Kolibri password check` 记录，因为空密码在 `auth_password` 里提前返回；用正确密码 `kos` 登录在干净部署上成功（`tmp/261217 P3 恢复推进/probe-correct-pw.txt`）。不是密码表或部署盘内容不一致。
+  - 真正的故障：达到 MaxAuthTries 时 `ssh_packet_disconnect()` 先 `ssh_packet_close()` 释放了 `ssh->state`，再进 `cleanup_exit`；P3 的恢复路径又调用一次 `ssh_packet_close()`，解引用空指针使整个 sshd 崩溃，之后所有连接 banner 超时。04:58 加入的诊断日志证实卡在 packet close 之前/之中（`tmp/261217 P3 恢复推进/diag-sshdlog-1.txt` 停在 `diag before packet close`）。
+  - 修复：恢复路径仅在 `the_active_state->state != NULL` 时调用 `ssh_packet_close()`，并关闭连接 fd 后 longjmp 回 accept；`packet.c` 中 disconnect 递归保护的静态变量在 Kolibri 模式下每次重置。修复后连续两次 MaxAuthTries 断开后正确密码登录均成功。
+  - 04:58 的两行诊断日志为临时用途，已移除。
+  - 另一处 `kos_select.c`：普通文件视为可写，guest 客户端远端输出能写入 `/hd1/1/ssh-stdout.txt`。
+- 验收：2026-12-17 05:33 起干净部署（重新生成部署盘、停 VM、替换数据盘、e1000 启动、Run startsshd），05:37 完成用例 1–5，约 5 分钟，满足 30 分钟要求。证据 `tmp/261217 P3 恢复推进/acceptance-final/`。
 
 **做什么：**
 

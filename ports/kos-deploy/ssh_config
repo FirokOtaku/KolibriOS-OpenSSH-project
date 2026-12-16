@@ -1,0 +1,26 @@
+# KolibriOS OpenSSH ssh 客户端默认配置（P3-1）
+# 放在数据盘 /hd1/1/ssh_config，运行时用 -F /hd1/1/ssh_config 指定；
+# 或复制到 /sys/settings/ssh/ssh_config 作为系统默认配置。
+# Kolibri 移植层暂无 DNS，HostName 必须写 IPv4 地址。
+
+Host smoke
+    HostName 10.0.2.2
+    Port 2226
+    User box
+    IdentityFile /hd1/1/id_kos
+    IdentitiesOnly yes
+    UserKnownHostsFile /hd1/1/known_hosts
+    StrictHostKeyChecking no
+    PubkeyAuthentication yes
+    PasswordAuthentication no
+    # 无 /dev/null 与 dup：不读控制台 stdin，远端输出写入 /hd1/1/ssh-stdout.txt
+    StdinNull yes
+
+Host *
+    UserKnownHostsFile /hd1/1/known_hosts
+    StrictHostKeyChecking no
+    StdinNull yes
+    KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org,diffie-hellman-group14-sha256
+    HostKeyAlgorithms ssh-ed25519,rsa-sha2-512,rsa-sha2-256
+    Ciphers chacha20-poly1305@openssh.com,aes128-ctr,aes256-ctr
+    MACs hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-256,hmac-sha2-512

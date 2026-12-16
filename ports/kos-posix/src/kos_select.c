@@ -51,9 +51,14 @@ static int kos_fd_writable(int fd)
 {
     if (kos_pipe_is_pipe(fd))
         return kos_pipe_writable(fd) ? 1 : 0;
-    /* Non-sockets: not writable via this poll path. */
+    /*
+     * Non-sockets (regular files such as the ssh client stdout/stderr
+     * sink files, console): always writable. Returning 0 here meant the
+     * channel output fd was never reported POLLOUT, so remote command
+     * output was never written to the sink and the client never finished.
+     */
     if (!kos_sock_is_socket(fd))
-        return 0;
+        return 1;
     /* Kolibri TCP stack has no documented writable poll; assume ready when connected. */
     return 1;
 }
