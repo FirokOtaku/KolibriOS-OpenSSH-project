@@ -1,6 +1,6 @@
 # Plan：将 OpenSSH 移植到 KolibriOS
 
-**状态总览：** P0-1～P0-3、P1-1、P1-2、**P1-3** 已完成修改。guest 内 LibreSSL 版 MENUET02 `ssh` 已用公钥认证连到宿主机测试 SSH 服务，并执行远程命令 `true`（客户端 Exit status 0，服务端 `session command='true'`）。远端输出 `KOS_SMOKE_SSH_OK` 尚未落到 guest 的 `ssh-stdout.txt`（文件为 0 字节）。P2-1 已完成修改：guest 内 MENUET02 sshd 监听 0.0.0.0:23，宿主机标准 ssh 客户端经 2223 连入，收到 SSH-2.0-OpenSSH_9.9，并用固定密码表完成用户 kos 的密码认证（客户端 Authenticated using "password"，服务端 Kolibri password check ok for user kos）。认证后的会话通道已建立，随后读连接报 No buffer space available，远程命令未执行；会话与本机命令行留给 P2-2。**P2-2 已完成修改**（见进度表与 P2-2 节）。 **P3-1 已完成修改**：算法集、默认配置、host key、部署脚本与 `docs/deploy-kolibrios-openssh.md`；干净部署下的密码失败/banner 超时已定位并修复（见 P3-1 节）。  
+**状态总览：** P0-1～P0-3、P1-1、P1-2、**P1-3** 已完成修改。guest 内 LibreSSL 版 MENUET02 `ssh` 已用公钥认证连到宿主机测试 SSH 服务，并执行远程命令 `true`（客户端 Exit status 0，服务端 `session command='true'`）。远端输出 `KOS_SMOKE_SSH_OK` 尚未落到 guest 的 `ssh-stdout.txt`（文件为 0 字节）。P2-1 已完成修改：guest 内 MENUET02 sshd 监听 0.0.0.0:23，宿主机标准 ssh 客户端经 2223 连入，收到 SSH-2.0-OpenSSH_9.9，并用固定密码表完成用户 kos 的密码认证（客户端 Authenticated using "password"，服务端 Kolibri password check ok for user kos）。认证后的会话通道已建立，随后读连接报 No buffer space available，远程命令未执行；会话与本机命令行留给 P2-2。**P2-2 已完成修改**（见进度表与 P2-2 节）。 **P3-1 已完成修改**：算法集、默认配置、host key、部署脚本与 `docs/deploy-kolibrios-openssh.md`；干净部署下的密码失败/banner 超时已定位并修复（见 P3-1 节）。 **P3-2 已完成修改**：验收清单用例 1–4 全部通过，可选用例 5 两路并发 exec 成功、交互占用期间第二路 exec 等待 banner 超时但不崩溃。Plan 全部条目均为已完成修改。  
 **目标：** 在 KolibriOS 上运行可用的 OpenSSH **客户端**与 **服务端**（`ssh` / `sshd`），并在本机 VirtualBox 虚拟机中完成联通验证。  
 **工作区：** `I:\projects\kolibri-os-openssh-project`（已 `git init` + shallow submodule）  
 **测试 VM：** `I:\vms\KolibriOS`（VirtualBox 名 `KolibriOS`，NAT + Am79C973）
@@ -20,7 +20,7 @@
 | P2-1 | 服务端 MVP | `sshd` 监听并接受外部连接（密码或公钥其一） | 已完成修改 | guest MENUET02 sshd 监听 :23；宿主机 ssh 经 2223 密码认证成功。认证后会话建立，随后 No buffer space available，远程命令未执行。临时默认 shell 为 `/hd1/1/ssh`，因为 `/sys/cmd` 不存在。 |
 | P2-2 | 会话 | 伪终端 / shell / 基本通道（exec、可选 scp/sftp） | 已完成修改 | 交互会话已接到本机 `/sys/shell`（Shell 0.8.4）：sshd 安装 `ports/kos-console-shim` 的 console.obj shim，创建共享内存 KOSSSHCON，启动 `/sys/shell`，shim 把该 shell 的控制台输入输出接到共享环。客户端看到 `/sys/settings/.shell` 横幅、`ver` 输出 `Shell v0.8.4`、`pwd` 输出 `/RD/1/`、`ls` 列出 RAM 盘并带颜色码。`exit` 或客户端断开后可再次登录交互 shell，remote exec `true` 仍为 Exit 0。此前「托管 Shell 0.8.4 命令集」（kos_nativeshell）不算本条验收。证据 tmp/261217 P2-2 本机shell对接/resume/inter-w1.txt、inter-w2.txt。 |
 | P3-1 | 加固与裁剪 | 算法集、配置文件、host key、文档与镜像集成 | 已完成修改 | 算法集收敛到 curve25519/group14-sha256、ed25519/rsa-sha2、chacha20-poly1305/aes-ctr、hmac-sha2（etm）；`ports/kos-deploy/` 默认 sshd_config/ssh_config/network.ini 与 startsshd；host key 由 `scripts/make-deploy-fat-linux.sh` 在宿主机生成并放入 FAT 部署盘（私钥不入库）；默认手动 Run `/hd1/1/startsshd`；部署文档含与官方 asm SSH 的并存说明。修复干净部署下 MaxAuthTries 断开后 sshd 崩溃导致的 banner 超时。干净 VM 按文档约 5 分钟完成部署与双向测试。 |
-| P3-2 | 验收 | VM 双向联通测试清单全部通过 | 未开始 | |
+| P3-2 | 验收 | VM 双向联通测试清单全部通过 | 已完成修改 | 干净部署盘上：用例 1 guest→宿主机公钥登录，`/hd1/1/ssh-stdout.txt` 为 `KOS_P32_CASE1_GUEST_TO_HOST`；用例 2 宿主机→guest 密码认证，exec `true` Exit 0，交互会话进入本机 `/sys/shell`（`Shell v0.8.4`、`pwd` 为 `/RD/1/`）；用例 3 错误密码/错误密钥/不存在用户/连续失败触发 MaxAuthTries 均被拒绝，之后正确密码仍可登录；用例 4 客户端断开及 exit 后均可再次登录交互 shell；用例 5 两路并发 exec 均 Exit 0，交互占用时第二路 exec banner 超时但服务不崩溃。证据 `tmp/261217 P3 恢复推进/acceptance-final/`。 |
 
 ---
 
@@ -367,7 +367,7 @@ git submodule update --init --depth 1
 
 ### P3-2 — 验收清单
 
-**状态：** 未开始
+**状态：** 已完成修改
 
 | # | 用例 | 期望 |
 |---|------|------|
@@ -376,6 +376,18 @@ git submodule update --init --depth 1
 | 3 | 错误密码/错误密钥 | 拒绝且服务不崩溃 |
 | 4 | 连接断开重连 | 可再次登录 |
 | 5 |（可选）两路并发 | 至少不崩溃 |
+
+**落地结果（2026-12-17 05:33–05:37 北京时间，干净部署盘 `openssh-deploy.img`，QEMU e1000）：**
+
+| # | 结果 | 证据（`tmp/261217 P3 恢复推进/acceptance-final/`） |
+|---|------|------|
+| 1 | 通过：guest `/hd1/1/ssh -F /hd1/1/ssh_config smoke echo KOS_P32_CASE1_GUEST_TO_HOST`，公钥认证成功，stdout 文件内容 `KOS_P32_CASE1_GUEST_TO_HOST`；宿主机 sshd 记录 `Accepted publickey for box` | `case1-guest-to-host-stdout.txt`、`case1-guest-to-host-sshlog.txt`、`case1-host-sshd.log`、`case1-guest-ssh-console.png` |
+| 2 | 通过：2a 密码认证 `Authenticated using "password"`，`true` Exit status 0；2b 交互会话进入本机 `/sys/shell`，`ver` 输出 `Shell v0.8.4`，`pwd` 输出 `/RD/1/`，`ls` 列出 RAM 盘，`exit` 退出 | `case2a-host-to-guest-exec.txt`、`case2b-host-to-guest-interactive.txt`、`case2c-exec-after-interactive.txt` |
+| 3 | 通过：错误密码、错误密钥、不存在用户均 Permission denied；连续失败触发 MaxAuthTries 两次均被断开，之后正确密码 exec `true` 均 rc=0 | `case3-wrong-credentials.txt` |
+| 4 | 通过：交互中 `~.` 断开后重新登录交互 shell 成功；`exit` 后再次登录成功；之后 exec `true` rc=0 | `case4a-disconnect-by-client.txt`、`case4b-relogin-after-disconnect.txt`、`case4c-relogin-after-exit.txt`、`case4d-exec-after-reconnect.txt` |
+| 5 | 可选：两路同时 exec `true` 均 Exit 0；交互会话占用期间第二路 exec 在 banner 阶段等待直到客户端超时（rc=124），sshd 不崩溃，之后 exec `true` rc=0 | `case5a-concurrent-exec-1.txt`、`case5a-concurrent-exec-2.txt`、`case5b-exec-during-interactive.txt`、`case5b-interactive-held.txt`、`case5c-after-concurrent.txt` |
+
+guest sshd 日志：`sshdlog-final.txt`（两次 MaxAuthTries 后均有 `recovered after connection failure; listening for next client`）。
 
 ---
 
