@@ -18,6 +18,7 @@
 #endif
 
 #define INADDR_ANY 0u
+#define IN_LOOPBACKNET 127
 #ifndef IPPORT_RESERVED
 #define IPPORT_RESERVED 1024
 #endif

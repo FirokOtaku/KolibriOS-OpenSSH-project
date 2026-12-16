@@ -3,6 +3,9 @@
 
 #include_next <errno.h>
 
+#ifndef EBADF
+#define EBADF 9
+#endif
 #ifndef EPIPE
 #define EPIPE 32
 #endif
@@ -41,6 +44,9 @@
 #endif
 #ifndef ENOTTY
 #define ENOTTY 25
+#endif
+#ifndef ELOOP
+#define ELOOP 40
 #endif
 
 #endif

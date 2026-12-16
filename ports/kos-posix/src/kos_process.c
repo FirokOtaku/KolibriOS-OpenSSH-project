@@ -13,6 +13,16 @@ pid_t getpid(void)
     return (pid_t)slot;
 }
 
+pid_t getpgrp(void)
+{
+    return getpid();
+}
+
+pid_t getppid(void)
+{
+    return 1;
+}
+
 /*
  * P1-3 client: fork is not required.
  * P2-1 sshd: replace privsep child with Kolibri thread / new task (TODO).

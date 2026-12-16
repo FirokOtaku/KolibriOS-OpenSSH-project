@@ -30,7 +30,8 @@ kolibri_config_syms=(
   HAVE_GETLINE HAVE_GETENTROPY HAVE_RRESVPORT_AF HAVE_SETLINEBUF
   HAVE_WAITPID HAVE_MMAP HAVE_SYS_UN_H HAVE_SYS_UIO_H HAVE_WRITEV
   HAVE_SETSID HAVE_BINDRESVPORT HAVE_ENDGRENT HAVE_INET_NTOP HAVE_MKTEMP
-  HAVE_LANGINFO_H HAVE_NL_LANGINFO
+  HAVE_LANGINFO_H HAVE_NL_LANGINFO HAVE_PATHS_H
+  HAVE_SYS_STAT_H HAVE_SYS_TIME_H
 )
 for sym in "${kolibri_config_syms[@]}"; do
   sed -i "s|^#undef ${sym}\$|#define ${sym} 1|" "$CONFIG_H"
@@ -61,6 +62,9 @@ done
 if grep -q '^#undef SNPRINTF_CONST' "$CONFIG_H" 2>/dev/null; then
   sed -i 's|^#undef SNPRINTF_CONST|#define SNPRINTF_CONST const|' "$CONFIG_H"
 fi
+if grep -q '^#undef GETPGRP_VOID' "$CONFIG_H" 2>/dev/null; then
+  sed -i 's|^#undef GETPGRP_VOID$|#define GETPGRP_VOID 1|' "$CONFIG_H"
+fi
 
 if [[ -f "$OBC" ]]; then
   sed -i '/^\tarc4random\.o/d' "$OBC" 2>/dev/null || true
@@ -69,11 +73,10 @@ if [[ -f "$OBC" ]]; then
   sed -i '/^\tbsd-snprintf\.o/d' "$OBC" 2>/dev/null || true
   sed -i '/^\tbsd-getentropy\.o/d' "$OBC" 2>/dev/null || true
   sed -i '/^\tbsd-waitpid\.o/d' "$OBC" 2>/dev/null || true
+  sed -i '/^\tbsd-poll\.o/d' "$OBC" 2>/dev/null || true
   sed -i '/^\tbindresvport\.o/d' "$OBC" 2>/dev/null || true
   sed -i '/^\tdaemon\.o/d' "$OBC" 2>/dev/null || true
-  sed -i '/^\tfmt_scaled\.o/d' "$OBC" 2>/dev/null || true
   sed -i '/^\tgetcwd\.o/d' "$OBC" 2>/dev/null || true
-  sed -i '/^\tmktemp\.o/d' "$OBC" 2>/dev/null || true
   sed -i '/^\tinet_ntop\.o/d' "$OBC" 2>/dev/null || true
   sed -i 's/^OPENBSD=arc4random\.o \\$/OPENBSD=base64.o \\/' "$OBC" 2>/dev/null || true
   sed -i 's/^OPENBSD=$/OPENBSD=base64.o \\/' "$OBC" 2>/dev/null || true

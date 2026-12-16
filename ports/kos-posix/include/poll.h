@@ -15,6 +15,11 @@ struct pollfd {
     short revents;
 };
 
+struct timespec;
+typedef unsigned int nfds_t;
+
 int poll(struct pollfd *fds, unsigned int nfds, int timeout_ms);
+int ppoll(struct pollfd *fds, nfds_t nfds, const struct timespec *timeout,
+    const void *sigmask);
 
 #endif /* KOS_POSIX_POLL_H */

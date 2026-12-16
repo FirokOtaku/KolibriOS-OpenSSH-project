@@ -32,34 +32,35 @@ powershell -ExecutionPolicy Bypass -File scripts\build-openssh.ps1
 
 链接标志（与 TCP echo 一致）：`app-dynamic.lds`、`--image-base 0`、`-L` SDK/vendor、`libkos_posix.a`、`-lgcc -lc.dll -ldll`。
 
-### 产物路径（目标）
+### 产物路径
 
 | 路径 | 说明 |
 |------|------|
-| `tmp/261216_openssh-client-build/work/ssh` | **目标** Kolibri PE（本回合尚未链出） |
-| `tmp/261216_openssh-client-build/work/openbsd-compat/libopenbsd-compat.a` | 已可生成 |
+| `tmp/261216_openssh-client-build/work/ssh` | Kolibri PE（~870 KiB，`--without-openssl` 冒烟） |
+| `tmp/261216_openssh-client-build/deploy/ssh` | 部署副本 |
+| `tmp/261215 tcp-echo-build/ssh` | VBox 共享夹 `kosbuild` 宿主机侧 |
 | `tmp/261216_openssh-client-build/logs/make-ssh-live.log` | 最近 `make ssh` 全量日志 |
 | `ports/kos-posix/lib/libkos_posix.a` | 扩展后的兼容静态库 |
 
 ### 本回合构建状态（2026-12-16）
 
 - **`configure`**：`--without-openssl`、`--without-zlib` 稳定通过。
-- **`openbsd-compat`**：`libopenbsd-compat.a` 可归档（`kos32-ranlib` 不存在，Makefile 改为 `true`）。
-- **主编译**：大部分 `ssh` 依赖 `.o` 已生成；当前阻塞主要在少数 translation unit（如 `misc.c` 的 `initgroups` / 完整 `wait` 宏组，以及后续 **链接** 阶段未开始）。
-- **尚未产出** 可部署的 `work/ssh` PE → **VM 内尚未跑 `ssh`**。
+- **`openbsd-compat`** / **`libssh.a`**：`kos32-ranlib` 不存在 → Makefile `RANLIB=true`；去掉与 `kos-posix` 冲突的 `bsd-poll.o`。
+- **链接**：`scripts/kos32-openssh-ld.sh` + `make-ssh-only.sh` 注入 `kos32-ld` / `libkos_posix.a` / `LIBS`；**`make ssh` 成功（RC=0）**。
+- **`kos-posix`**：`initgroups`、`grp.h`、`paths.h`、`net/if.h`、链接桩（`arc4random*`、`pipe`/`dup`/`ppoll`、…）、`sockaddr_in.sin_addr` 与 OpenSSH 对齐。
 
-复现阻塞：
+复现：
 
 ```powershell
 wsl bash /mnt/i/projects/kolibri-os-openssh-project/scripts/make-ssh-only.sh
-# 见 logs/make-ssh-live.log 尾部与 error: 行
 ```
 
 ## kos-posix 本回合增量
 
-- 头文件：`resolv.h`、`sys/ioctl.h`、`sys/mman.h`、`sys/uio.h`、`sys/un.h`、`sys/wait.h`、`syslog.h`、`langinfo.h`、`netinet/tcp.h`、`errno.h`（`include_next` 补洞）等。
-- 桩/实现：`stubs/kos_getrrsetbyname.c`、`kos_mman.c`、`kos_uio.c`、`kos_syslog.c`、`kos_langinfo.c`、`kos_waitpid.c`、`kos_kill.c` 等。
-- **`patch-openssh-kolibri.sh`**：对齐 Kolibri newlib 已有符号（`arc4random`、`getaddrinfo`…），并删除/替换部分 `openbsd-compat` 对象。
+- 头文件：在上批基础上加 `grp.h`、`paths.h`、`net/if.h`、`dirent.h`；`signal`/`fcntl`/`sys/time.h`/`sys/termios.h`/`poll.h` 补 `SIG_*`、`SEEK_*`、`timercmp`、`TCSADRAIN`、`ppoll` 等。
+- 桩/实现：`kos_grp.c`、`kos_openssh_link_stubs.c`、`kos_dirent.c`；`sockaddr_in` 使用 `struct in_addr sin_addr`。
+- **`patch-openssh-kolibri.sh`**：`GETPGRP_VOID`、`HAVE_SYS_STAT_H`、`HAVE_PATHS_H`；去掉 `bsd-poll.o`；恢复 `fmt_scaled`/`mktemp` 对象行。
+- **`scripts/kos32-openssh-ld.sh`**：WSL 下调用 `kos32-ld.exe` 链 Kolibri PE。
 
 ## 加密路径
 
@@ -77,8 +78,11 @@ wsl bash /mnt/i/projects/kolibri-os-openssh-project/scripts/make-ssh-only.sh
 
 ### 本回合 VM 实测
 
-- **未部署 `ssh`**（无 PE）。可先用同共享夹中的 `kos_posix_test` / `tcp_echo` 验证工具链与 `libc.dll`（见 `docs/build-env.md`）。
-- 下一收口：`misc.c` / `initgroups` 等剩余编译错误 → 首次链接 → guest 启动烟测 → 可选 LibreSSL 线。
+- **已部署副本**：`deploy/ssh` 与共享夹 `kosbuild/ssh`（见 `tmp/261216_openssh-client-build/deploy/vm-test-notes.md`）。
+- **VM 开机**：`VBoxManage startvm KolibriOS` + framebuffer 截图 `deploy/vm-screenshot.png`（桌面正常）。
+- **Guest 内未执行 `ssh`**：宿主机锁屏阻止自动化键鼠；Kolibri 无 Guest Additions。须在 **SHELL** 中手动运行 `/vbox/1/kosbuild/ssh`（或拷到 `/rd/1/`）验证 usage / 是否崩溃。
+- **未验证对外握手**（冒烟构建无 OpenSSL/LibreSSL；现代 `sshd` 算法协商预期失败）。
+- 下一收口：guest 手动烟测 → P1-2 `--with-ssl` → DNS / `ProxyCommand` 真实现。
 
 ## 相关文档
 

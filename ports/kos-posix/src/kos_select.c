@@ -11,6 +11,7 @@
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <time.h>
 
 static int kos_timeval_to_ms(const struct timeval *tv)
 {
@@ -189,4 +190,15 @@ int poll(struct pollfd *fds, unsigned int nfds, int timeout_ms)
             fds[i].revents |= POLLOUT;
     }
     return n;
+}
+
+int ppoll(struct pollfd *fds, unsigned int nfds, const struct timespec *timeout,
+    const void *sigmask)
+{
+    int ms = -1;
+
+    (void)sigmask;
+    if (timeout)
+        ms = (int)(timeout->tv_sec * 1000 + timeout->tv_nsec / 1000000);
+    return poll(fds, nfds, ms);
 }

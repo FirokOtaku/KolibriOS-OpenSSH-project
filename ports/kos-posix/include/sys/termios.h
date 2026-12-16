@@ -20,7 +20,8 @@ struct termios {
 };
 
 #define TCSANOW 0
-#define TCSAFLUSH TCIOFLUSH
+#define TCSADRAIN 1
+#define TCSAFLUSH 2
 #define TCIFLUSH 1
 #define TCOFLUSH 2
 #define TCIOFLUSH 3
@@ -114,6 +115,14 @@ static inline int cfsetospeed(struct termios *t, speed_t s) {
 static inline int cfsetispeed(struct termios *t, speed_t s) {
 	if (t) t->c_ispeed = s;
 	return 0;
+}
+
+static inline speed_t cfgetospeed(const struct termios *t) {
+	return t ? t->c_ospeed : B38400;
+}
+
+static inline speed_t cfgetispeed(const struct termios *t) {
+	return t ? t->c_ispeed : B38400;
 }
 
 #endif

@@ -27,6 +27,7 @@ typedef uint32_t socklen_t;
 /* Kolibri network.inc — SO_NONBLOCK is high bit, not POSIX O_NONBLOCK value */
 #define SO_NONBLOCK  (1u << 31)
 #define SO_ERROR     0x1007
+#define SO_KEEPALIVE 0x0008
 
 #ifndef PF_UNSPEC
 #define PF_UNSPEC 0
@@ -34,6 +35,14 @@ typedef uint32_t socklen_t;
 #ifndef PF_INET
 #define PF_INET AF_INET
 #endif
+#ifndef PF_UNIX
+#define PF_UNIX 1
+#endif
+#ifndef AF_UNIX
+#define AF_UNIX PF_UNIX
+#endif
+
+#define SO_REUSEADDR 0x0004
 
 #define MSG_PEEK     0x02
 #define MSG_DONTWAIT 0x40
@@ -48,7 +57,7 @@ typedef uint32_t socklen_t;
 struct sockaddr_in {
     uint16_t sin_family;
     uint16_t sin_port;
-    uint32_t sin_addr;
+    struct in_addr sin_addr;
     uint8_t  sin_zero[10];
 };
 
@@ -70,5 +79,8 @@ int close(int sockfd);
 int setsockopt(int sockfd, int level, int optname, const void *optval, socklen_t optlen);
 int getsockopt(int sockfd, int level, int optname, void *optval, socklen_t *optlen);
 int getpeername(int sockfd, struct sockaddr *addr, socklen_t *addrlen);
+int getsockname(int sockfd, struct sockaddr *addr, socklen_t *addrlen);
+int shutdown(int sockfd, int how);
+int socketpair(int domain, int type, int protocol, int sv[2]);
 
 #endif /* SYS_SOCKET_H */

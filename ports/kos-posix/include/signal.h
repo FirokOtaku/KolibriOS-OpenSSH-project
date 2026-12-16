@@ -28,6 +28,7 @@ typedef unsigned long sigset_t;
 #define SIGTSTP 20
 #define SIGUSR1 10
 #define SIGUSR2 12
+#define SIGWINCH 28
 #define SIGTTIN 21
 #define SIGTTOU 22
 #define SIGSYS 31
@@ -48,6 +49,10 @@ struct sigaction {
 #define SA_RESTART 0x10000000
 #define SA_NOCLDSTOP 0x00000001
 
+#define SIG_BLOCK 0
+#define SIG_UNBLOCK 1
+#define SIG_SETMASK 2
+
 static inline int sigemptyset(sigset_t *set) {
 	if (set) *set = 0;
 	return 0;
@@ -55,6 +60,16 @@ static inline int sigemptyset(sigset_t *set) {
 static inline int sigaddset(sigset_t *set, int signo) {
 	(void)signo;
 	if (set) *set = 0;
+	return 0;
+}
+static inline int sigfillset(sigset_t *set) {
+	if (set) *set = (sigset_t)-1;
+	return 0;
+}
+static inline int sigprocmask(int how, const sigset_t *set, sigset_t *oset) {
+	(void)how;
+	(void)set;
+	if (oset) *oset = 0;
 	return 0;
 }
 static inline int sigaction(int signo, const struct sigaction *act, struct sigaction *oact) {

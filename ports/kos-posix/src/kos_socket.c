@@ -241,6 +241,8 @@ int setsockopt(int sockfd, int level, int optname, const void *optval, socklen_t
         memcpy(&v, optval, sizeof(int));
         kos_sock_set_nonblock_flag(sockfd, v != 0);
     }
+    if (level == SOL_SOCKET && optname == SO_REUSEADDR)
+        return 0;
 
     int ret = kos_sys75(KOS_SOCK_OP_SETSOCKOPT, sockfd, level, optname, (int)(intptr_t)optval);
     if (ret < 0) {

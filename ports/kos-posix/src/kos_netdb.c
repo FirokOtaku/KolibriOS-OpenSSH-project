@@ -39,7 +39,7 @@ int getaddrinfo(const char *node, const char *service,
 	sin->sin_family = AF_INET;
 	sin->sin_port = htons((uint16_t)port);
 	if (node == NULL || node[0] == '\0')
-		sin->sin_addr = htonl(INADDR_ANY);
+		sin->sin_addr.s_addr = htonl(INADDR_ANY);
 	else {
 		struct in_addr a;
 		if (inet_pton(AF_INET, node, &a) != 1) {
@@ -47,7 +47,7 @@ int getaddrinfo(const char *node, const char *service,
 			free(sin);
 			return EAI_NONAME;
 		}
-		sin->sin_addr = a.s_addr;
+		sin->sin_addr = a;
 	}
 	ai->ai_family = family;
 	ai->ai_socktype = socktype;
@@ -80,7 +80,7 @@ int getnameinfo(const struct sockaddr *sa, socklen_t salen,
 	if (host && hostlen)
 	{
 		struct in_addr a;
-		a.s_addr = sin->sin_addr;
+		a = sin->sin_addr;
 		inet_ntop(AF_INET, &a, host, hostlen);
 	}
 	if (serv && servlen) {

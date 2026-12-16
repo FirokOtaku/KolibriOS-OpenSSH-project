@@ -32,6 +32,9 @@ sources=(
   "$KOS/src/kos_syslog.c"
   "$KOS/src/kos_langinfo.c"
   "$KOS/src/kos_kill.c"
+  "$KOS/src/kos_grp.c"
+  "$KOS/src/kos_openssh_link_stubs.c"
+  "$KOS/src/kos_dirent.c"
 )
 
 objs_win=()

@@ -104,3 +104,13 @@ int setgid(gid_t gid)
     kos_current_gid = gid;
     return 0;
 }
+
+int seteuid(uid_t uid)
+{
+    return setuid(uid);
+}
+
+int setegid(gid_t gid)
+{
+    return setgid(gid);
+}
