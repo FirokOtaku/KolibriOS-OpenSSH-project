@@ -43,6 +43,9 @@ typedef uint32_t socklen_t;
 #endif
 
 #define SO_REUSEADDR 0x0004
+#ifndef SOMAXCONN
+#define SOMAXCONN 128
+#endif
 
 #define MSG_PEEK     0x02
 #define MSG_DONTWAIT 0x40
@@ -81,6 +84,10 @@ int getsockopt(int sockfd, int level, int optname, void *optval, socklen_t *optl
 int getpeername(int sockfd, struct sockaddr *addr, socklen_t *addrlen);
 int getsockname(int sockfd, struct sockaddr *addr, socklen_t *addrlen);
 int shutdown(int sockfd, int how);
+ssize_t recvfrom(int sockfd, void *buf, size_t len, int flags,
+                 struct sockaddr *src_addr, socklen_t *addrlen);
+ssize_t sendto(int sockfd, const void *buf, size_t len, int flags,
+               const struct sockaddr *dest_addr, socklen_t addrlen);
 int socketpair(int domain, int type, int protocol, int sv[2]);
 
 #endif /* SYS_SOCKET_H */

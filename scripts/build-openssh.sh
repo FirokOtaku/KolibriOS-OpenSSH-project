@@ -15,8 +15,8 @@ NEWINC="$REPO/third_party/kolibrios/contrib/sdk/sources/newlib/libc/include"
 ZINC="$REPO/third_party/kolibrios/contrib/sdk/sources/zlib"
 LDS="$REPO/third_party/kolibrios/contrib/sdk/sources/newlib/app-dynamic.lds"
 VENDOR_LIB="$REPO/third_party/kolibrios/contrib/sdk/lib"
-BIN="/mnt/c/environments/kos32-gcc/msys/home/autobuild/tools/win32/bin"
-SDKLIB="/mnt/c/environments/kos32-sdk/lib"
+BIN="${KOS32_BIN:-/mnt/c/environments/kos32-gcc/msys/home/autobuild/tools/win32/bin}"
+SDKLIB="${KOS32_SDKLIB:-/mnt/c/environments/kos32-sdk/lib}"
 
 MODE="${1:---without-openssl}"
 

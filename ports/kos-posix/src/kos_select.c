@@ -1,6 +1,6 @@
 /*
  * select/poll simulation: syscall 40 (EVM_STACK) + syscall 23 (wait timeout).
- * Only Kolibri socket fds are supported.
+ * Only Kolibri socket fds are supported for readability probes.
  */
 #include <stdint.h>
 
@@ -25,6 +25,14 @@ static int kos_fd_readable(int fd)
     char probe;
     ssize_t n;
 
+    if (!kos_sock_is_socket(fd)) {
+        /*
+         * Regular files/console: treat as readable so channel stdin EOF
+         * (empty null file) and file sinks participate in poll.
+         */
+        return 1;
+    }
+
     n = recv(fd, &probe, 1, MSG_PEEK | MSG_DONTWAIT);
     if (n > 0)
         return 1;
@@ -37,7 +45,9 @@ static int kos_fd_readable(int fd)
 
 static int kos_fd_writable(int fd)
 {
-    (void)fd;
+    /* Non-sockets: not writable via this poll path. */
+    if (!kos_sock_is_socket(fd))
+        return 0;
     /* Kolibri TCP stack has no documented writable poll; assume ready when connected. */
     return 1;
 }

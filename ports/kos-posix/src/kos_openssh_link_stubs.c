@@ -339,6 +339,8 @@ int pselect(int nfds, fd_set *readfds, fd_set *writefds, fd_set *exceptfds,
 	return select(nfds, readfds, writefds, exceptfds, tvp);
 }
 
+/* Provided by openbsd-compat fmt_scaled.o / mktemp.o (restored in P1-3). */
+#if 0
 int scan_scaled(char *scaled, long long *result)
 {
 	char *end;
@@ -361,3 +363,4 @@ int _ssh_mkstemp(char *template)
 	}
 	return open(template, O_RDWR | O_CREAT | O_TRUNC, 0600);
 }
+#endif

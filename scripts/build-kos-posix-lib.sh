@@ -16,6 +16,7 @@ mkdir -p "$OBJDIR" "$OUT"
 
 sources=(
   "$KOS/src/kos_socket.c"
+  "$KOS/src/kos_sock_io.c"
   "$KOS/src/kos_select.c"
   "$KOS/src/kos_fcntl.c"
   "$KOS/src/kos_entropy.c"
@@ -35,6 +36,7 @@ sources=(
   "$KOS/src/kos_grp.c"
   "$KOS/src/kos_openssh_link_stubs.c"
   "$KOS/src/kos_dirent.c"
+  "$KOS/src/kos_stdio_console.c"
 )
 
 objs_win=()

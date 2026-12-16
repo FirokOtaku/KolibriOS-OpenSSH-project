@@ -1,6 +1,6 @@
 # Plan：将 OpenSSH 移植到 KolibriOS
 
-**状态总览：** P0-1～P0-3、P1-1、P1-2、**P1-3** 持续推进（P0-2 guest echo 实机待验证；LibreSSL 全量 libcrypto 仍进行中；**`ssh` PE 已链出（冒烟 `--without-openssl`）**，guest 内手动烟测待做）  
+**状态总览：** P0-1～P0-3、P1-1、P1-2、**P1-3** 已完成修改。guest 内 LibreSSL 版 MENUET02 `ssh` 已用公钥认证连到宿主机测试 SSH 服务，并执行远程命令 `true`（客户端 Exit status 0，服务端 `session command='true'`）。远端输出 `KOS_SMOKE_SSH_OK` 尚未落到 guest 的 `ssh-stdout.txt`（文件为 0 字节）。P2-1 服务端未开始。  
 **目标：** 在 KolibriOS 上运行可用的 OpenSSH **客户端**与 **服务端**（`ssh` / `sshd`），并在本机 VirtualBox 虚拟机中完成联通验证。  
 **工作区：** `I:\projects\kolibri-os-openssh-project`（已 `git init` + shallow submodule）  
 **测试 VM：** `I:\vms\KolibriOS`（VirtualBox 名 `KolibriOS`，NAT + Am79C973）
@@ -16,7 +16,7 @@
 | P0-3 | 门禁决策 | POSIX/进程模型缺口清单 → 选定移植策略（见决策） | 已完成修改 | 主线锁定；首版固定密码表；会话接 Kolibri 本机命令行（非仅 exec） |
 | P1-1 | 兼容层 | 最小 POSIX / 网络 / 用户 / 熵源 shim | 已完成修改 | socket 补 getsockopt/setsockopt/select/poll/fcntl；熵/静态 passwd/fork 桩/openpty 骨架；`/sys/settings/ssh/`；`kos_posix_test` 编过 |
 | P1-2 | 依赖 | zlib（已有）+ LibreSSL/OpenSSL 或 `--without-openssl` 路径 | 已完成修改 | `docs/deps-crypto-zlib.md`；`fetch-libressl`+`libressl-kos`；`zlib_smoke`/`crypto_smoke`；configure 冒烟脚本 |
-| P1-3 | 客户端 MVP | OpenSSH `ssh` 能连出到外部 OpenSSH 服务器 | 已完成修改 | **`work/ssh` PE 已链出**（~870KiB）；`kos32-openssh-ld.sh`+扩充 `kos-posix`（`initgroups`/链接桩/`ppoll`）；部署 `deploy/ssh`+共享夹；VM 开机+截图 OK，**guest 内未跑 `ssh`**；无 SSL 握手未验；见 `docs/openssh-client-mvp.md` |
+| P1-3 | 客户端 MVP | OpenSSH `ssh` 能连出到外部 OpenSSH 服务器 | 已完成修改 | guest 内 MENUET02 `ssh`（LibreSSL 3.9.1）已连 `10.0.2.2:2221`，公钥认证通过并执行远程命令 `true`，Exit status 0；服务端记录 `session command='true'`。远端 stdout 落盘仍为 0 字节；`dup`/`dup2` 仍是桩，会话改用独立文件 sink。见 `docs/openssh-client-mvp.md` |
 | P2-1 | 服务端 MVP | `sshd` 监听并接受外部连接（密码或公钥其一） | 未开始 | 注意：首版 **密码表** + `kos_passwd_check`；`kos_process_spawn_worker` 待实现；privsep 弱化 |
 | P2-2 | 会话 | 伪终端 / shell / 基本通道（exec、可选 scp/sftp） | 未开始 | 注意：`openpty` 现为假句柄；须接到 **Kolibri 本机命令行**（`/sys/cmd`） |
 | P3-1 | 加固与裁剪 | 算法集、配置文件、host key、文档与镜像集成 | 未开始 | |
@@ -284,7 +284,7 @@ git submodule update --init --depth 1
 
 **验收：** 从 KolibriOS 成功 SSH 到外部服务器并执行一条远程命令。
 
-**落地简述：** `kos32-openssh-ld.sh` + `make-ssh-only.sh` 完成 **Kolibri `ssh` PE**（`--without-openssl`）；`kos-posix` 补 `initgroups`/`grp`/`net/if`/链接桩与 `poll`/`ppoll`；`deploy/ssh`+`kosbuild` 共享；VM 开机与 framebuffer 截图。**故意未完成：** guest 内执行 `ssh`、`--with-ssl` 真握手、DNS/ProxyCommand 生产级实现。
+**落地简述：** 已在云电脑 QEMU guest 中跑通 LibreSSL 链接的 MENUET02 `ssh`：连到宿主机 `10.0.2.2:2221`，完成公钥认证，发送远程命令 `true`，客户端 `Exit status 0`，服务端 `session command='true'`。认证后曾卡在缺少 `/dev/null`、`dup`/`dup2` 空桩，以及 `CHANNEL_OPEN`/`exec` 未 `write_wait` 刷出。OpenSSH 工作树改动导出为 `patches/openssh-9.9p2-kolibri-client-runtime.patch`。**残余：** guest 侧 `ssh-stdout.txt` 为 0 字节，未读到服务端写出的 `KOS_SMOKE_SSH_OK`；`dup`/`dup2` 仍是桩。
 
 **对其它条目的影响：** P2-1 可复用同一 `configure` 缓存与 `kos32-openssh-cc`；须先 **`libcrypto` + ssh 客户端链通** 再叠 `sshd`；P2-2 交互 shell 仍靠 kos-posix PTY/console；P3-2 用例 1 待 `ssh` 二进制 + guest 实测。
 

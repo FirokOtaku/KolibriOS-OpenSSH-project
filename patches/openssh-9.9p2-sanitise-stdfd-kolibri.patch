@@ -1,0 +1,27 @@
+diff --git a/misc.c b/misc.c
+index 1b4b55c..c4c81c8 100644
+--- a/misc.c
++++ b/misc.c
+@@ -1532,7 +1532,22 @@ sanitise_stdfd(void)
+ {
+ 	int nullfd, dupfd;
+ 
++	/*
++	 * KolibriOS: libc CRT already opened fds 0/1/2 (console + debug board).
++	 * /dev/null does not exist; failing open used to exit(1) before getopt,
++	 * which made `ssh -V` show a blank console. Soft-fail when stdio exists.
++	 * Also mirror stderr onto the console write path when kos-posix provides it.
++	 */
++	{
++		extern void kos_mirror_stderr_to_console(void);
++		kos_mirror_stderr_to_console();
++	}
++
+ 	if ((nullfd = dupfd = open(_PATH_DEVNULL, O_RDWR)) == -1) {
++		if (fcntl(STDIN_FILENO, F_GETFL) != -1 &&
++		    fcntl(STDOUT_FILENO, F_GETFL) != -1 &&
++		    fcntl(STDERR_FILENO, F_GETFL) != -1)
++			return;
+ 		fprintf(stderr, "Couldn't open /dev/null: %s\n",
+ 		    strerror(errno));
+ 		exit(1);

@@ -88,3 +88,20 @@ wsl bash /mnt/i/projects/kolibri-os-openssh-project/scripts/make-ssh-only.sh
 
 - [`docs/deps-crypto-zlib.md`](deps-crypto-zlib.md)
 - [`ports/kos-posix/README.md`](../ports/kos-posix/README.md)
+
+## Debian Linux 云电脑复现（2026-12-16）
+
+在本机 Debian 13 上用 Linux 版 `kos32-gcc` 5.4.0 复现了 P1-3 `--without-openssl` 冒烟：
+
+```bash
+source scripts/kos-env.sh
+bash scripts/build-openssh-linux.sh
+```
+
+| 项 | 值 |
+|----|----|
+| 产物 | `tmp/261216_openssh-client-build/work/ssh`、`deploy/ssh` |
+| 类型 | PE32 executable (Intel i386)，Kolibri 动态链接脚本 `app-dynamic.lds` |
+| 大小 | **1053 KiB**（1078751 字节；文档原 Windows 冒烟约 870 KiB） |
+
+环境路径见 [`build-env.md`](build-env.md)「Debian Linux 云电脑」一节。

@@ -28,6 +28,9 @@ int errno;
 #define KOS_SOCK_META_SLOTS 64
 
 static bool kos_sock_nb[KOS_SOCK_META_SLOTS];
+static bool kos_sock_alive[KOS_SOCK_META_SLOTS];
+static struct sockaddr_in kos_sock_peer[KOS_SOCK_META_SLOTS];
+static bool kos_sock_peer_valid[KOS_SOCK_META_SLOTS];
 
 static inline int kos_sys75(int op, int ecx_val, int edx_val, int esi_val, int edi_val)
 {
@@ -90,14 +93,28 @@ static void kos_sock_set_errno_from_ret(int ret)
 
 static void kos_sock_track_open(int fd)
 {
-    if (fd >= 0 && fd < KOS_SOCK_META_SLOTS)
+    if (fd >= 0 && fd < KOS_SOCK_META_SLOTS) {
         kos_sock_nb[fd] = false;
+        kos_sock_alive[fd] = true;
+        kos_sock_peer_valid[fd] = false;
+        memset(&kos_sock_peer[fd], 0, sizeof(kos_sock_peer[fd]));
+    }
 }
 
 static void kos_sock_track_close(int fd)
 {
-    if (fd >= 0 && fd < KOS_SOCK_META_SLOTS)
+    if (fd >= 0 && fd < KOS_SOCK_META_SLOTS) {
         kos_sock_nb[fd] = false;
+        kos_sock_alive[fd] = false;
+        kos_sock_peer_valid[fd] = false;
+    }
+}
+
+bool kos_sock_is_socket(int sockfd)
+{
+    if (sockfd < 0 || sockfd >= KOS_SOCK_META_SLOTS)
+        return false;
+    return kos_sock_alive[sockfd];
 }
 
 bool kos_sock_is_nonblock(int sockfd)
@@ -131,7 +148,8 @@ int socket(int domain, int type, int protocol)
     return fd;
 }
 
-int close(int sockfd)
+/* Real Kolibri socket close; POSIX close() is __wrap_close in kos_sock_io.c */
+int kos_sock_close(int sockfd)
 {
     int ret = kos_sys75(KOS_SOCK_OP_CLOSE, sockfd, 0, 0, 0);
     kos_sock_track_close(sockfd);
@@ -177,6 +195,11 @@ int accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen)
         return -1;
     }
     kos_sock_track_open(ret);
+    if (addr && addrlen && *addrlen >= sizeof(struct sockaddr_in) &&
+        ret >= 0 && ret < KOS_SOCK_META_SLOTS) {
+        memcpy(&kos_sock_peer[ret], addr, sizeof(struct sockaddr_in));
+        kos_sock_peer_valid[ret] = true;
+    }
     if (addrlen)
         *addrlen = len;
     return ret;
@@ -195,6 +218,11 @@ int connect(int sockfd, const struct sockaddr *addr, socklen_t addrlen)
     if (ret < 0) {
         kos_sock_set_errno_from_ret(ret);
         return -1;
+    }
+    if (sockfd >= 0 && sockfd < KOS_SOCK_META_SLOTS &&
+        addrlen >= sizeof(struct sockaddr_in)) {
+        memcpy(&kos_sock_peer[sockfd], addr, sizeof(struct sockaddr_in));
+        kos_sock_peer_valid[sockfd] = true;
     }
     return 0;
 }
@@ -241,12 +269,13 @@ int setsockopt(int sockfd, int level, int optname, const void *optval, socklen_t
         memcpy(&v, optval, sizeof(int));
         kos_sock_set_nonblock_flag(sockfd, v != 0);
     }
-    if (level == SOL_SOCKET && optname == SO_REUSEADDR)
+    /* Soft-succeed options the Kolibri stack may reject but OpenSSH expects. */
+    if (level == SOL_SOCKET &&
+        (optname == SO_REUSEADDR || optname == SO_KEEPALIVE))
         return 0;
 
     int ret = kos_sys75(KOS_SOCK_OP_SETSOCKOPT, sockfd, level, optname, (int)(intptr_t)optval);
     if (ret < 0) {
-        /* Kernel may reject unimplemented opts; keep user-space NB flag for SO_NONBLOCK. */
         if (level == SOL_SOCKET && optname == SO_NONBLOCK)
             return 0;
         kos_sock_set_errno_from_ret(ret);
@@ -280,14 +309,32 @@ int getsockopt(int sockfd, int level, int optname, void *optval, socklen_t *optl
 
 int getpeername(int sockfd, struct sockaddr *addr, socklen_t *addrlen)
 {
-	(void)sockfd;
-	if (!addr || !addrlen || *addrlen < sizeof(struct sockaddr_in)) {
-		errno = EINVAL;
-		return -1;
-	}
-	memset(addr, 0, sizeof(struct sockaddr_in));
-	((struct sockaddr_in *)addr)->sin_family = AF_INET;
-	*addrlen = sizeof(struct sockaddr_in);
-	errno = ENOTCONN;
-	return -1;
+    if (!addr || !addrlen || *addrlen < sizeof(struct sockaddr_in)) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (!kos_sock_is_socket(sockfd) || !kos_sock_peer_valid[sockfd]) {
+        errno = ENOTCONN;
+        return -1;
+    }
+    memcpy(addr, &kos_sock_peer[sockfd], sizeof(struct sockaddr_in));
+    *addrlen = sizeof(struct sockaddr_in);
+    return 0;
+}
+
+ssize_t recvfrom(int sockfd, void *buf, size_t len, int flags,
+                 struct sockaddr *src_addr, socklen_t *addrlen)
+{
+    ssize_t n = recv(sockfd, buf, len, flags);
+    if (n >= 0 && src_addr && addrlen)
+        (void)getpeername(sockfd, src_addr, addrlen);
+    return n;
+}
+
+ssize_t sendto(int sockfd, const void *buf, size_t len, int flags,
+               const struct sockaddr *dest_addr, socklen_t addrlen)
+{
+    (void)dest_addr;
+    (void)addrlen;
+    return send(sockfd, buf, len, flags);
 }

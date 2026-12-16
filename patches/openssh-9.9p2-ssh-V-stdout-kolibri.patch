@@ -1,0 +1,16 @@
+diff --git a/ssh.c b/ssh.c
+index 0019281..88cd57a 100644
+--- a/ssh.c
++++ b/ssh.c
+@@ -929,6 +929,11 @@ main(int ac, char **av)
+ 		case 'V':
+ 			fprintf(stderr, "%s, %s\n",
+ 			    SSH_RELEASE, SSH_OPENSSL_VERSION);
++			/* KolibriOS: also stdout so Console application shows the version
++			 * (stderr defaults to DBGBOARD via newlib init_stdio). */
++			fprintf(stdout, "%s, %s\n",
++			    SSH_RELEASE, SSH_OPENSSL_VERSION);
++			fflush(stdout);
+ 			exit(0);
+ 			break;
+ 		case 'w':

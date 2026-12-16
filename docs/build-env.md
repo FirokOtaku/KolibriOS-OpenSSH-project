@@ -119,3 +119,51 @@ OpenSSH `--without-openssl` 配置草稿：`scripts/configure-openssh-smoke.ps1`
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-openssh.ps1
 ```
+
+## Debian Linux 云电脑（2026-12-16）
+
+本机为 Debian 13（x86_64）。工具链与缓存放在工作区磁盘，避免系统盘重置丢失：
+
+| 组件 | 路径 |
+|------|------|
+| Linux kos32 交叉工具（`x86_64-linux-kos32-5.4.0`，ELF64） | `/workspace/environments/kos32-gcc/win32/` |
+| `kos32-gcc` | `/workspace/environments/kos32-gcc/win32/bin/kos32-gcc` |
+| Kolibri SDK（`sdk-28-10-16`） | `/workspace/environments/kos32-sdk/lib` |
+| cc1 运行时旧库（`libisl.so.10`、`libmpfr.so.4`） | `/workspace/environments/kos32-runtime/lib` |
+| 下载缓存 | `/workspace/environments/downloads/` |
+
+加载环境：
+
+```bash
+source scripts/kos-env.sh
+kos32-gcc --version   # (GCC) 5.4.0
+```
+
+P1-3 冒烟（`--without-openssl`）Linux 入口：
+
+```bash
+bash scripts/build-openssh-linux.sh
+```
+
+LibreSSL 源码（gitignore，不提交）：
+
+```bash
+bash scripts/fetch-libressl.sh
+```
+
+### 系统盘 apt 包（重置后需重装）
+
+```bash
+sudo apt-get install -y make autoconf automake libtool libc6-i386 lib32gcc-s1 lib32stdc++6
+```
+
+说明：Linux 版 `kos32-gcc` 本身是 64 位 ELF，不依赖 `libc6-i386`；`libisl.so.10` / `libmpfr.so.4` 已解压到工作区 `kos32-runtime`，通过 `kos-env.sh` 设置 `LD_LIBRARY_PATH`。`7zip`/`curl` 本机通常已有。
+
+工具链下载（HTTPS）：
+
+```bash
+curl -L -o /workspace/environments/downloads/x86_64-linux-kos32-5.4.0.7z \
+  https://ftp.kolibrios.org/users/Serge/new/Toolchain/x86_64-linux-kos32-5.4.0.7z
+curl -L -o /workspace/environments/downloads/sdk-28-10-16.7z \
+  https://ftp.kolibrios.org/users/Serge/new/Toolchain/sdk-28-10-16.7z
+```

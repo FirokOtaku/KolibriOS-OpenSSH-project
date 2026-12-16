@@ -1,0 +1,197 @@
+diff --git a/channels.c b/channels.c
+index a23fde4..89f2436 100644
+--- a/channels.c
++++ b/channels.c
+@@ -739,6 +739,10 @@ channel_free(struct ssh *ssh, Channel *c)
+ 	Channel *other;
+ 	struct channel_confirm *cc;
+ 
++	logit("KOS: channel_free id=%d type=%d ctype=%s remote=%s",
++	    c->self, c->type, c->ctype ? c->ctype : "?",
++	    c->remote_name ? c->remote_name : "?");
++
+ 	for (n = 0, i = 0; i < sc->channels_alloc; i++) {
+ 		if ((other = sc->channels[i]) == NULL)
+ 			continue;
+diff --git a/clientloop.c b/clientloop.c
+index 8ed8b1c..52f9c50 100644
+--- a/clientloop.c
++++ b/clientloop.c
+@@ -2783,6 +2783,13 @@ client_session2_setup(struct ssh *ssh, int id, int want_tty, int want_subsystem,
+ 		if ((r = sshpkt_send(ssh)) != 0)
+ 			fatal_fr(r, "send shell");
+ 	}
++	/* KolibriOS: flush exec/shell request immediately (poll may not) */
++	{
++		int wr = ssh_packet_write_wait(ssh);
++		logit("KOS: session setup write_wait r=%d", wr);
++		if (wr != 0)
++			fatal_fr(wr, "KOS session setup flush");
++	}
+ 
+ 	session_setup_complete = 1;
+ 	client_repledge();
+diff --git a/dispatch.c b/dispatch.c
+index 6118147..4c5122e 100644
+--- a/dispatch.c
++++ b/dispatch.c
+@@ -129,6 +129,8 @@ ssh_dispatch_run_fatal(struct ssh *ssh, int mode, volatile sig_atomic_t *done)
+ {
+ 	int r;
+ 
+-	if ((r = ssh_dispatch_run(ssh, mode, done)) != 0)
++	if ((r = ssh_dispatch_run(ssh, mode, done)) != 0) {
++		logit("KOS_DISPATCH_FATAL r=%d err=%s", r, ssh_err(r));
+ 		sshpkt_fatal(ssh, r, "%s", __func__);
++	}
+ }
+diff --git a/misc.c b/misc.c
+index 1b4b55c..655e700 100644
+--- a/misc.c
++++ b/misc.c
+@@ -1532,7 +1532,22 @@ sanitise_stdfd(void)
+ {
+ 	int nullfd, dupfd;
+ 
++	/*
++	 * KolibriOS: libc CRT already opened fds 0/1/2 (console + debug board).
++	 * /dev/null does not exist; failing open used to exit(1) before getopt,
++	 * which made `ssh -V` show a blank console. Soft-fail when stdio exists.
++	 * Also mirror stderr onto the console write path when kos-posix provides it.
++	 */
++	{
++		extern void kos_mirror_stderr_to_console(void);
++		kos_mirror_stderr_to_console();
++	}
++
+ 	if ((nullfd = dupfd = open(_PATH_DEVNULL, O_RDWR)) == -1) {
++		if (fcntl(STDIN_FILENO, F_GETFL) != -1 &&
++		    fcntl(STDOUT_FILENO, F_GETFL) != -1 &&
++		    fcntl(STDERR_FILENO, F_GETFL) != -1)
++			return;
+ 		fprintf(stderr, "Couldn't open /dev/null: %s\n",
+ 		    strerror(errno));
+ 		exit(1);
+@@ -2728,9 +2743,21 @@ stdfd_devnull(int do_stdin, int do_stdout, int do_stderr)
+ 	int devnull, ret = 0;
+ 
+ 	if ((devnull = open(_PATH_DEVNULL, O_RDWR)) == -1) {
+-		error_f("open %s: %s", _PATH_DEVNULL,
+-		    strerror(errno));
+-		return -1;
++		/* KolibriOS: no /dev/null — fall back to kos helper file fd */
++		extern int kos_open_devnull(void);
++		if ((devnull = kos_open_devnull()) == -1) {
++			error_f("open %s: %s", _PATH_DEVNULL,
++			    strerror(errno));
++			return -1;
++		}
++		logit("KOS: stdfd_devnull using kos_open_devnull fd=%d", devnull);
++	}
++	/* KolibriOS dup()/dup2() stubs: dup(fd)==fd — cannot redirect; skip */
++	if (dup(devnull) == devnull) {
++		logit("KOS: stdfd_devnull skipped (dup stub); session uses sinks");
++		if (devnull > STDERR_FILENO)
++			close(devnull);
++		return 0;
+ 	}
+ 	if ((do_stdin && dup2(devnull, STDIN_FILENO) == -1) ||
+ 	    (do_stdout && dup2(devnull, STDOUT_FILENO) == -1) ||
+diff --git a/ssh.c b/ssh.c
+index 0019281..0b73716 100644
+--- a/ssh.c
++++ b/ssh.c
+@@ -929,6 +929,11 @@ main(int ac, char **av)
+ 		case 'V':
+ 			fprintf(stderr, "%s, %s\n",
+ 			    SSH_RELEASE, SSH_OPENSSL_VERSION);
++			/* KolibriOS: also stdout so Console application shows the version
++			 * (stderr defaults to DBGBOARD via newlib init_stdio). */
++			fprintf(stdout, "%s, %s\n",
++			    SSH_RELEASE, SSH_OPENSSL_VERSION);
++			fflush(stdout);
+ 			exit(0);
+ 			break;
+ 		case 'w':
+@@ -2168,14 +2173,46 @@ ssh_session2_open(struct ssh *ssh)
+ 
+ 	if (options.stdin_null) {
+ 		in = open(_PATH_DEVNULL, O_RDONLY);
++		if (in == -1) {
++			extern int kos_open_devnull(void);
++			in = kos_open_devnull();
++			logit("KOS: stdin_null via kos_open_devnull fd=%d", in);
++		}
+ 	} else {
+ 		in = dup(STDIN_FILENO);
++		/* KolibriOS dup() stub returns same fd — force a null stdin copy */
++		if (in == STDIN_FILENO) {
++			extern int kos_open_devnull(void);
++			in = kos_open_devnull();
++			logit("KOS: dup(stdin) stub; using kos_open_devnull fd=%d", in);
++		}
+ 	}
+ 	out = dup(STDOUT_FILENO);
+ 	err = dup(STDERR_FILENO);
++	/*
++	 * KolibriOS: dup()/dup2() stubs return the same fd numbers (see
++	 * kos_openssh_link_stubs.c). Sharing stdout/stderr with the session
++	 * channel makes clientloop set O_NONBLOCK on the console and then
++	 * close it when the channel frees — session dies before open confirm.
++	 * Open dedicated sink files instead.
++	 */
++	if (out == STDOUT_FILENO || out < 0) {
++		out = open("/hd1/1/ssh-stdout.txt", O_WRONLY|O_CREAT|O_TRUNC, 0666);
++		if (out < 0)
++			out = open("/tmp0/1/ssh-stdout.txt", O_WRONLY|O_CREAT|O_TRUNC, 0666);
++		logit("KOS: session stdout sink fd=%d", out);
++	}
++	if (err == STDERR_FILENO || err < 0) {
++		err = open("/hd1/1/ssh-stderr.txt", O_WRONLY|O_CREAT|O_TRUNC, 0666);
++		if (err < 0)
++			err = open("/tmp0/1/ssh-stderr.txt", O_WRONLY|O_CREAT|O_TRUNC, 0666);
++		logit("KOS: session stderr sink fd=%d", err);
++	}
+ 
+ 	if (in == -1 || out == -1 || err == -1)
+ 		fatal("dup() in/out/err failed");
++	logit("KOS: session2_open in=%d out=%d err=%d tty_flag=%d",
++	    in, out, err, tty_flag);
+ 
+ 	window = CHAN_SES_WINDOW_DEFAULT;
+ 	packetmax = CHAN_SES_PACKET_DEFAULT;
+@@ -2191,6 +2228,14 @@ ssh_session2_open(struct ssh *ssh)
+ 	debug3_f("channel_new: %d", c->self);
+ 
+ 	channel_send_open(ssh, c->self);
++	/* KolibriOS: sshpkt_send only queues; auth path used write_wait.
++	 * Ensure CHANNEL_OPEN hits the wire before client_loop/poll. */
++	{
++		int wr = ssh_packet_write_wait(ssh);
++		logit("KOS: CHANNEL_OPEN write_wait r=%d", wr);
++		if (wr != 0)
++			fatal_fr(wr, "KOS CHANNEL_OPEN flush");
++	}
+ 	if (options.session_type != SESSION_TYPE_NONE)
+ 		channel_register_open_confirm(ssh, c->self,
+ 		    ssh_session2_setup, NULL);
+diff --git a/sshconnect.c b/sshconnect.c
+index 7cf6b63..6e6cad4 100644
+--- a/sshconnect.c
++++ b/sshconnect.c
+@@ -1478,9 +1478,12 @@ verify_host_key(char *host, struct sockaddr *hostaddr, struct sshkey *host_key,
+ 
+ 	if ((fp = sshkey_fingerprint(host_key,
+ 	    options.fingerprint_hash, SSH_FP_DEFAULT)) == NULL) {
+-		error_fr(r, "fingerprint host key");
+-		r = -1;
+-		goto out;
++		/* KolibriOS: digest/fingerprint may fail; do not abort hostkey check. */
++		debug_f("fingerprint host key unavailable; continuing");
++		if ((fp = strdup("(fingerprint-unavailable)")) == NULL) {
++			r = -1;
++			goto out;
++		}
+ 	}
+ 
+ 	if (sshkey_is_cert(host_key)) {

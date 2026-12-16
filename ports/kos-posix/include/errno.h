@@ -48,5 +48,36 @@
 #ifndef ELOOP
 #define ELOOP 40
 #endif
+#ifndef EALREADY
+#define EALREADY 120
+#endif
+#ifndef EINPROGRESS
+#define EINPROGRESS 119
+#endif
+#ifndef ENOTCONN
+#define ENOTCONN 107
+#endif
+#ifndef ECONNRESET
+#define ECONNRESET 104
+#endif
+#ifndef ECONNREFUSED
+#define ECONNREFUSED 111
+#endif
+#ifndef ETIMEDOUT
+#define ETIMEDOUT 110
+#endif
+#ifndef ENETUNREACH
+#define ENETUNREACH 101
+#endif
+#ifndef EHOSTUNREACH
+#define EHOSTUNREACH 113
+#endif
+#ifndef EMSGSIZE
+#define EMSGSIZE 90
+#endif
+
+#ifndef EOVERFLOW
+#define EOVERFLOW 75
+#endif
 
 #endif

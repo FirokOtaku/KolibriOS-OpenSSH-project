@@ -17,11 +17,14 @@ fi
 sed -i 's/\r$//' "$CONFIG_H"
 # Kolibri newlib does not expose sa_family_t; let defines.h supply it.
 sed -i 's|^#define HAVE_SA_FAMILY_T 1$|#undef HAVE_SA_FAMILY_T|' "$CONFIG_H"
+# Prefer newlib fnmatch; avoid empty openbsd-compat/fnmatch.h when HAVE_FNMATCH_H=1.
+sed -i 's|^/\* #undef HAVE_FNMATCH \*/$|#define HAVE_FNMATCH 1|' "$CONFIG_H"
+sed -i 's|^#undef HAVE_FNMATCH$|#define HAVE_FNMATCH 1|' "$CONFIG_H"
 
 kolibri_config_syms=(
   HAVE_ARC4RANDOM HAVE_ARC4RANDOM_BUF HAVE_ARC4RANDOM_STIR HAVE_ARC4RANDOM_UNIFORM
   HAVE_MBLEN HAVE_MBTOWC HAVE_REALPATH HAVE_WCWIDTH HAVE_NL_LANGINFO
-  HAVE_STRUCT_TIMESPEC HAVE_OPENPTY HAVE_PSELECT
+  HAVE_STRUCT_TIMESPEC HAVE_OPENPTY HAVE_PSELECT HAVE_POLL HAVE_PPOLL
   HAVE_NETDB_H HAVE_STRUCT_ADDRINFO HAVE_GETADDRINFO HAVE_FREEADDRINFO
   HAVE_GETNAMEINFO HAVE_GAI_STRERROR HAVE_CONST_GAI_STRERROR_PROTO
   HAVE_SNPRINTF HAVE_STRUCT_TIMEVAL HAVE_UTIMES
@@ -34,7 +37,9 @@ kolibri_config_syms=(
   HAVE_SYS_STAT_H HAVE_SYS_TIME_H
 )
 for sym in "${kolibri_config_syms[@]}"; do
+  # Autoconf may emit either `#undef SYM` or `/* #undef SYM */`.
   sed -i "s|^#undef ${sym}\$|#define ${sym} 1|" "$CONFIG_H"
+  sed -i "s|^/\* #undef ${sym} \*/\$|#define ${sym} 1|" "$CONFIG_H"
 done
 
 size_syms=(
@@ -49,6 +54,7 @@ for pair in "${size_syms[@]}"; do
   sym="${pair%% *}"
   val="${pair#* }"
   sed -i "s|^#undef ${sym}\$|#define ${sym} ${val}|" "$CONFIG_H"
+  sed -i "s|^/\* #undef ${sym} \*/\$|#define ${sym} ${val}|" "$CONFIG_H"
 done
 
 extra_have=(
@@ -58,13 +64,20 @@ extra_have=(
 )
 for sym in "${extra_have[@]}"; do
   sed -i "s|^#undef ${sym}\$|#define ${sym} 1|" "$CONFIG_H"
+  sed -i "s|^/\* #undef ${sym} \*/\$|#define ${sym} 1|" "$CONFIG_H"
 done
-if grep -q '^#undef SNPRINTF_CONST' "$CONFIG_H" 2>/dev/null; then
+# Handle both `#undef X` and autoconf `/* #undef X */` forms.
+if grep -qE '^(#undef SNPRINTF_CONST|/\* #undef SNPRINTF_CONST \*/)' "$CONFIG_H" 2>/dev/null; then
   sed -i 's|^#undef SNPRINTF_CONST|#define SNPRINTF_CONST const|' "$CONFIG_H"
+  sed -i 's|^/\* #undef SNPRINTF_CONST \*/$|#define SNPRINTF_CONST const|' "$CONFIG_H"
 fi
-if grep -q '^#undef GETPGRP_VOID' "$CONFIG_H" 2>/dev/null; then
+if grep -qE '^(#undef GETPGRP_VOID|/\* #undef GETPGRP_VOID \*/)' "$CONFIG_H" 2>/dev/null; then
   sed -i 's|^#undef GETPGRP_VOID$|#define GETPGRP_VOID 1|' "$CONFIG_H"
+  sed -i 's|^/\* #undef GETPGRP_VOID \*/$|#define GETPGRP_VOID 1|' "$CONFIG_H"
 fi
+# newlib provides POSIX getpgrp(void).
+sed -i 's|^/\* #undef HAVE_GETPGRP \*/$|#define HAVE_GETPGRP 1|' "$CONFIG_H"
+sed -i 's|^#undef HAVE_GETPGRP$|#define HAVE_GETPGRP 1|' "$CONFIG_H"
 
 if [[ -f "$OBC" ]]; then
   sed -i '/^\tarc4random\.o/d' "$OBC" 2>/dev/null || true
@@ -74,6 +87,7 @@ if [[ -f "$OBC" ]]; then
   sed -i '/^\tbsd-getentropy\.o/d' "$OBC" 2>/dev/null || true
   sed -i '/^\tbsd-waitpid\.o/d' "$OBC" 2>/dev/null || true
   sed -i '/^\tbsd-poll\.o/d' "$OBC" 2>/dev/null || true
+  sed -i '/^\tfnmatch\.o/d' "$OBC" 2>/dev/null || true
   sed -i '/^\tbindresvport\.o/d' "$OBC" 2>/dev/null || true
   sed -i '/^\tdaemon\.o/d' "$OBC" 2>/dev/null || true
   sed -i '/^\tgetcwd\.o/d' "$OBC" 2>/dev/null || true

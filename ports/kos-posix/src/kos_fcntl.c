@@ -14,10 +14,26 @@ int fcntl(int fd, int cmd, ...)
     arg = va_arg(ap, int);
     va_end(ap);
 
+    /* Only sockets have meaningful F_GETFL/F_SETFL here.
+     * Calling setsockopt on console/file fds (e.g. after stub dup returns
+     * the same stdout fd for a channel) can confuse the Kolibri stack.
+     */
+    if (!kos_sock_is_socket(fd)) {
+        switch (cmd) {
+        case F_GETFL:
+            return O_RDWR;
+        case F_SETFL:
+            return 0;
+        default:
+            errno = EINVAL;
+            return -1;
+        }
+    }
+
     switch (cmd) {
     case F_GETFL: {
         int nb = kos_sock_is_nonblock(fd) ? O_NONBLOCK : 0;
-        return O_RDONLY | nb;
+        return O_RDWR | nb;
     }
     case F_SETFL:
         if (arg & O_NONBLOCK) {
