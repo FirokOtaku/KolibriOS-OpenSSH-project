@@ -2,6 +2,7 @@
 #define ARPA_INET_H
 
 #include <stdint.h>
+#include <sys/socket.h>
 
 /* Stub: host/network byte order only (no inet_addr / inet_ntop yet). */
 static inline uint16_t htons(uint16_t hostshort)
@@ -24,5 +25,8 @@ static inline uint32_t ntohl(uint32_t netlong)
 {
     return htonl(netlong);
 }
+
+int inet_pton(int af, const char *src, void *dst);
+const char *inet_ntop(int af, const void *src, char *dst, socklen_t size);
 
 #endif /* ARPA_INET_H */

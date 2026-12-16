@@ -4,6 +4,9 @@
 #include <stdint.h>
 
 /* Kolibri uses AF_INET4 = 2 in network.inc */
+#ifndef AF_UNSPEC
+#define AF_UNSPEC 0
+#endif
 #ifndef AF_INET
 #define AF_INET 2
 #endif

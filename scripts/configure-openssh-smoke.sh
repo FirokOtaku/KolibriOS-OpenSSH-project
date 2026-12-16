@@ -15,6 +15,7 @@ KOS_POSIX=$REPO/ports/kos-posix
 NEWINC=$REPO/third_party/kolibrios/contrib/sdk/sources/newlib/libc/include
 ZINC=$REPO/third_party/kolibrios/contrib/sdk/sources/zlib
 B=$REPO/tmp/261216_openssh-smoke-config/work
+# P1-3 main build uses tmp/261216_openssh-client-build (underscore, no spaces — kos32 on cmd.exe).
 BIN=/mnt/c/environments/kos32-gcc/msys/home/autobuild/tools/win32/bin
 SDKLIB=/mnt/c/environments/kos32-sdk/lib
 

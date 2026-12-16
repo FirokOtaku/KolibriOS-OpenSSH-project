@@ -111,3 +111,11 @@ powershell -ExecutionPolicy Bypass -File scripts\build-libressl-minimal.ps1
 | `tmp\261216 libressl-kos-build\crypto_smoke` | 链入自编译 `chacha.o`（非完整 libcrypto） |
 
 OpenSSH `--without-openssl` 配置草稿：`scripts/configure-openssh-smoke.ps1` / `.sh`（**非交付**）。
+
+## P1-3 OpenSSH 客户端交叉构建
+
+详见 [`docs/openssh-client-mvp.md`](openssh-client-mvp.md)。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-openssh.ps1
+```
