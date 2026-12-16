@@ -19,6 +19,7 @@
 #include <kos_posix/pipe.h>
 #include <kos_posix/session.h>
 #include <kos_posix/nativeshell.h>
+#include <kos_posix/shellbridge.h>
 
 #define KOS_SESSION_MAX 8
 #define KOS_WORKER_STACK 65536
@@ -154,8 +155,9 @@ interactive_loop(struct kos_worker_arg *a)
 {
 	const char *shell = a->shell_path ? a->shell_path : KOS_PATH_DEFAULT_SHELL;
 
-	/* Host Shell 0.8.4 command set on pipes; GUI /sys/shell cannot export I/O. */
-	kos_nativeshell_interactive(a->cin_r, a->cout_w, a->cerr_w, shell);
+	/* Drive the real /sys/shell through the console.obj shim bridge. */
+	(void)shell;
+	kos_shellbridge_interactive(a->cin_r, a->cout_w, a->cerr_w, shell);
 }
 
 static void

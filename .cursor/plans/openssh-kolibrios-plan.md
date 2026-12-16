@@ -18,7 +18,7 @@
 | P1-2 | 依赖 | zlib（已有）+ LibreSSL/OpenSSL 或 `--without-openssl` 路径 | 已完成修改 | `docs/deps-crypto-zlib.md`；`fetch-libressl`+`libressl-kos`；`zlib_smoke`/`crypto_smoke`；configure 冒烟脚本 |
 | P1-3 | 客户端 MVP | OpenSSH `ssh` 能连出到外部 OpenSSH 服务器 | 已完成修改 | guest 内 MENUET02 `ssh`（LibreSSL 3.9.1）已连 `10.0.2.2:2221`，公钥认证通过并执行远程命令 `true`，Exit status 0；服务端记录 `session command='true'`。远端 stdout 落盘仍为 0 字节；`dup`/`dup2` 仍是桩，会话改用独立文件 sink。见 `docs/openssh-client-mvp.md` |
 | P2-1 | 服务端 MVP | `sshd` 监听并接受外部连接（密码或公钥其一） | 已完成修改 | guest MENUET02 sshd 监听 :23；宿主机 ssh 经 2223 密码认证成功。认证后会话建立，随后 No buffer space available，远程命令未执行。临时默认 shell 为 `/hd1/1/ssh`，因为 `/sys/cmd` 不存在。 |
-| P2-2 | 会话 | 伪终端 / shell / 基本通道（exec、可选 scp/sftp） | 已完成修改 | 英文镜像无 `/sys/cmd`，默认 `/sys/shell`。console.obj 无法导出 GUI shell stdio；会话托管 Shell 0.8.4 命令集（# / ps / help / exit），ps 走 syscall 9。假 PTY 清理跳过空 monitor。交互 exit 后可再连 true Exit 0。证据 tmp/261216_sshd-server/ssh-p22j-*。 |
+| P2-2 | 会话 | 伪终端 / shell / 基本通道（exec、可选 scp/sftp） | 已完成修改 | 交互会话已接到本机 `/sys/shell`（Shell 0.8.4）：sshd 安装 `ports/kos-console-shim` 的 console.obj shim，创建共享内存 KOSSSHCON，启动 `/sys/shell`，shim 把该 shell 的控制台输入输出接到共享环。客户端看到 `/sys/settings/.shell` 横幅、`ver` 输出 `Shell v0.8.4`、`pwd` 输出 `/RD/1/`、`ls` 列出 RAM 盘并带颜色码。`exit` 或客户端断开后可再次登录交互 shell，remote exec `true` 仍为 Exit 0。此前「托管 Shell 0.8.4 命令集」（kos_nativeshell）不算本条验收。证据 tmp/261217 P2-2 本机shell对接/resume/inter-w1.txt、inter-w2.txt。 |
 | P3-1 | 加固与裁剪 | 算法集、配置文件、host key、文档与镜像集成 | 未开始 | |
 | P3-2 | 验收 | VM 双向联通测试清单全部通过 | 未开始 | |
 
@@ -312,7 +312,7 @@ git submodule update --init --depth 1
 
 ### P2-2 — 会话与通道
 
-**状态：** 已完成修改
+**状态：** 已完成修改（2026-12-17 复核：交互会话接到本机 `/sys/shell`）
 
 **注意：** **P0-3 已锁定**：交互会话必须接到 **Kolibri 本机命令行**（优先 `/sys/cmd`）；不得默认降级为仅 remote-exec。PTY 可用管道/console 冒充，但用户体验应是可打命令的 shell。
 
@@ -414,3 +414,11 @@ P0 环境与门禁 ──► P1 兼容层+加密+客户端 ──► P2 服务�
 - OpenSSH INSTALL / privsep：仓库内 `INSTALL`、`README.privsep`  
 - kos_mbedtls：https://github.com/rgimad/kos_mbedtls  
 - kolibrios-sdk：https://github.com/KolibriOS/kolibrios-sdk  
+
+**复核（2026-12-17 04:10 北京时间）：**
+
+- 交互会话改为 `kos_shellbridge_interactive`，不再调用 `kos_nativeshell_interactive`。
+- shim 修复：打开 KOSSSHCON 时用 SHM_WRITE（只读映射写入会 page fault）；`con_init` 改为 `ret 20`；`con_printf` 的 `%s` 在 `pad_left` 前后保存/恢复 ecx（否则非空字符串长度变成负数，越过 NUL 输出内存直至 page fault）。
+- 去掉写到 SSH 客户端的调试输出。
+- 实测：`tmp/261217 P2-2 本机shell对接/resume/inter-w1.txt`（ver / echo / pwd / exit），随后 `true` rc=0；`inter-w2.txt`（重连后的交互 shell，echo / ls，客户端断开），随后 `true` rc=0。
+- 已知限制：移植层 socket 槽只有 64 个，内核 socket 号不复用，多次连接后 `bind port 23` 报 Invalid argument，需重启 guest；留给 P3。

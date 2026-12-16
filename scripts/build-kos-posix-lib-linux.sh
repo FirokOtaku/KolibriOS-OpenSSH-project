@@ -19,6 +19,7 @@ sources=(
   "$KOS/src/kos_sock_io.c"
   "$KOS/src/kos_session.c"
   "$KOS/src/kos_nativeshell.c"
+  "$KOS/src/kos_shellbridge.c"
   "$KOS/src/kos_pipe.c"
   "$KOS/src/kos_select.c"
   "$KOS/src/kos_fcntl.c"

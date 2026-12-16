@@ -474,7 +474,7 @@ index 7cf6b63..6e6cad4 100644
  
  	if (sshkey_is_cert(host_key)) {
 diff --git a/sshd-session.c b/sshd-session.c
-index 4b79b9b..5e350ea 100644
+index 4b79b9b..b74ec32 100644
 --- a/sshd-session.c
 +++ b/sshd-session.c
 @@ -323,6 +323,13 @@ privsep_preauth_child(void)
@@ -705,7 +705,7 @@ index 4b79b9b..5e350ea 100644
  		startup_pipe = dup(REEXEC_STARTUP_PIPE_FD);
  		close(REEXEC_STARTUP_PIPE_FD);
  		/*
-@@ -1182,7 +1340,16 @@ main(int ac, char **av)
+@@ -1182,7 +1340,24 @@ main(int ac, char **av)
  	/* ignore SIGPIPE */
  	ssh_signal(SIGPIPE, SIG_IGN);
  
@@ -713,7 +713,15 @@ index 4b79b9b..5e350ea 100644
 +	/* Get a connection: Kolibri listen, inetd, or rexec */
 +#ifdef KOLIBRIOS_NOPRIVSEP
 +kos_kolibri_next_conn:
-+	if (!rexeced_flag && !inetd_flag) {
++	{
++		int ai;
++		logit("Kolibri: argv argc=%d rexeced=%d inetd=%d", ac, rexeced_flag,
++		    inetd_flag);
++		for (ai = 0; ai < ac && ai < 16; ai++)
++			logit("Kolibri: argv[%d]=<%s>", ai,
++			    av[ai] ? av[ai] : "(null)");
++	}
++	if (1) {
 +		int port = options.ports[0];
 +		extern void kos_serverloop_reset_session_gate(void);
 +		kos_serverloop_reset_session_gate();
@@ -723,7 +731,7 @@ index 4b79b9b..5e350ea 100644
  	if (inetd_flag) {
  		/*
  		 * NB. must be different fd numbers for the !socket case,
-@@ -1319,12 +1486,16 @@ main(int ac, char **av)
+@@ -1319,12 +1494,16 @@ main(int ac, char **av)
  	do_ssh2_kex(ssh);
  	do_authentication2(ssh);
  
@@ -740,7 +748,7 @@ index 4b79b9b..5e350ea 100644
  
   authenticated:
  	/*
-@@ -1401,7 +1572,24 @@ main(int ac, char **av)
+@@ -1401,7 +1580,24 @@ main(int ac, char **av)
  
  	mm_terminate();
  
@@ -765,7 +773,7 @@ index 4b79b9b..5e350ea 100644
  }
  
  int
-@@ -1409,6 +1597,16 @@ sshd_hostkey_sign(struct ssh *ssh, struct sshkey *privkey,
+@@ -1409,6 +1605,16 @@ sshd_hostkey_sign(struct ssh *ssh, struct sshkey *privkey,
      struct sshkey *pubkey, u_char **signature, size_t *slenp,
      const u_char *data, size_t dlen, const char *alg)
  {
@@ -782,7 +790,7 @@ index 4b79b9b..5e350ea 100644
  	if (privkey) {
  		if (mm_sshkey_sign(ssh, privkey, signature, slenp,
  		    data, dlen, alg, options.sk_provider, NULL,
-@@ -1421,6 +1619,7 @@ sshd_hostkey_sign(struct ssh *ssh, struct sshkey *privkey,
+@@ -1421,6 +1627,7 @@ sshd_hostkey_sign(struct ssh *ssh, struct sshkey *privkey,
  			fatal_f("pubkey sign failed");
  	}
  	return 0;
@@ -792,4 +800,31 @@ index 4b79b9b..5e350ea 100644
  /* SSH2 key exchange */
 diff --git a/sshpty.c b/sshpty.c
 index cae0b97..7f38fdc 100644
-Binary files a/sshpty.c and b/sshpty.c differ
+--- a/sshpty.c
++++ b/sshpty.c
+@@ -68,6 +68,17 @@ pty_allocate(int *ptyfd, int *ttyfd, char *namebuf, size_t namebuflen)
+ 	char *name;
+ 	int i;
+ 
++#ifdef KOLIBRIOS_NOPRIVSEP
++	/* Fake PTY: openpty fills namebuf; no real ttyname. */
++	i = openpty(ptyfd, ttyfd, namebuf, NULL, NULL);
++	if (i == -1) {
++		error("openpty: %.100s", strerror(errno));
++		return 0;
++	}
++	if (namebuf[0] == ' ')
++		strlcpy(namebuf, "kpty", namebuflen);
++	return 1;
++#else
+ 	i = openpty(ptyfd, ttyfd, NULL, NULL, NULL);
+ 	if (i == -1) {
+ 		error("openpty: %.100s", strerror(errno));
+@@ -79,6 +90,7 @@ pty_allocate(int *ptyfd, int *ttyfd, char *namebuf, size_t namebuflen)
+ 
+ 	strlcpy(namebuf, name, namebuflen);	/* possible truncation */
+ 	return 1;
++#endif
+ }
+ 
+ /* Releases the tty.  Its ownership is returned to root, and permissions to 0666. */
