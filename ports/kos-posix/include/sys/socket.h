@@ -43,6 +43,8 @@ typedef uint32_t socklen_t;
 #endif
 
 #define SO_REUSEADDR 0x0004
+#define SO_SNDBUF    0x1001
+#define SO_RCVBUF    0x1002
 #ifndef SOMAXCONN
 #define SOMAXCONN 128
 #endif

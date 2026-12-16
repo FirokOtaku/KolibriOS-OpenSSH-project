@@ -12,6 +12,6 @@
 #define KOS_PATH_SSH_USERS_INI   KOS_PATH_SSH_ROOT "users.ini"
 
 /* Planned session backend (P2-2); override at integration if image differs. */
-#define KOS_PATH_DEFAULT_SHELL   "/sys/cmd"
+#define KOS_PATH_DEFAULT_SHELL   "/hd1/1/ssh"
 
 #endif /* KOS_POSIX_PATHS_H */

@@ -1,6 +1,6 @@
 # Plan：将 OpenSSH 移植到 KolibriOS
 
-**状态总览：** P0-1～P0-3、P1-1、P1-2、**P1-3** 已完成修改。guest 内 LibreSSL 版 MENUET02 `ssh` 已用公钥认证连到宿主机测试 SSH 服务，并执行远程命令 `true`（客户端 Exit status 0，服务端 `session command='true'`）。远端输出 `KOS_SMOKE_SSH_OK` 尚未落到 guest 的 `ssh-stdout.txt`（文件为 0 字节）。P2-1 服务端未开始。  
+**状态总览：** P0-1～P0-3、P1-1、P1-2、**P1-3** 已完成修改。guest 内 LibreSSL 版 MENUET02 `ssh` 已用公钥认证连到宿主机测试 SSH 服务，并执行远程命令 `true`（客户端 Exit status 0，服务端 `session command='true'`）。远端输出 `KOS_SMOKE_SSH_OK` 尚未落到 guest 的 `ssh-stdout.txt`（文件为 0 字节）。P2-1 已完成修改：guest 内 MENUET02 sshd 监听 0.0.0.0:23，宿主机标准 ssh 客户端经 2223 连入，收到 SSH-2.0-OpenSSH_9.9，并用固定密码表完成用户 kos 的密码认证（客户端 Authenticated using "password"，服务端 Kolibri password check ok for user kos）。认证后的会话通道已建立，随后读连接报 No buffer space available，远程命令未执行；会话与本机命令行留给 P2-2。  
 **目标：** 在 KolibriOS 上运行可用的 OpenSSH **客户端**与 **服务端**（`ssh` / `sshd`），并在本机 VirtualBox 虚拟机中完成联通验证。  
 **工作区：** `I:\projects\kolibri-os-openssh-project`（已 `git init` + shallow submodule）  
 **测试 VM：** `I:\vms\KolibriOS`（VirtualBox 名 `KolibriOS`，NAT + Am79C973）
@@ -17,7 +17,7 @@
 | P1-1 | 兼容层 | 最小 POSIX / 网络 / 用户 / 熵源 shim | 已完成修改 | socket 补 getsockopt/setsockopt/select/poll/fcntl；熵/静态 passwd/fork 桩/openpty 骨架；`/sys/settings/ssh/`；`kos_posix_test` 编过 |
 | P1-2 | 依赖 | zlib（已有）+ LibreSSL/OpenSSL 或 `--without-openssl` 路径 | 已完成修改 | `docs/deps-crypto-zlib.md`；`fetch-libressl`+`libressl-kos`；`zlib_smoke`/`crypto_smoke`；configure 冒烟脚本 |
 | P1-3 | 客户端 MVP | OpenSSH `ssh` 能连出到外部 OpenSSH 服务器 | 已完成修改 | guest 内 MENUET02 `ssh`（LibreSSL 3.9.1）已连 `10.0.2.2:2221`，公钥认证通过并执行远程命令 `true`，Exit status 0；服务端记录 `session command='true'`。远端 stdout 落盘仍为 0 字节；`dup`/`dup2` 仍是桩，会话改用独立文件 sink。见 `docs/openssh-client-mvp.md` |
-| P2-1 | 服务端 MVP | `sshd` 监听并接受外部连接（密码或公钥其一） | 未开始 | 注意：首版 **密码表** + `kos_passwd_check`；`kos_process_spawn_worker` 待实现；privsep 弱化 |
+| P2-1 | 服务端 MVP | `sshd` 监听并接受外部连接（密码或公钥其一） | 已完成修改 | guest MENUET02 sshd 监听 :23；宿主机 ssh 经 2223 密码认证成功。认证后会话建立，随后 No buffer space available，远程命令未执行。临时默认 shell 为 `/hd1/1/ssh`，因为 `/sys/cmd` 不存在。 |
 | P2-2 | 会话 | 伪终端 / shell / 基本通道（exec、可选 scp/sftp） | 未开始 | 注意：`openpty` 现为假句柄；须接到 **Kolibri 本机命令行**（`/sys/cmd`） |
 | P3-1 | 加固与裁剪 | 算法集、配置文件、host key、文档与镜像集成 | 未开始 | |
 | P3-2 | 验收 | VM 双向联通测试清单全部通过 | 未开始 | |
@@ -292,7 +292,10 @@ git submodule update --init --depth 1
 
 ### P2-1 — OpenSSH 服务端 MVP
 
-**状态：** 未开始
+**状态：** 已完成修改
+
+
+**本轮进展（2026-12-16）：** e1000 恢复后 guest 监听 :23；宿主机收到 SSH-2.0-OpenSSH_9.9 横幅；标准 ssh 客户端密码认证成功（kos）。验收「连入并认证成功」已满足。会话通道建立后读连接报 No buffer space available，远程命令未执行，归入 P2-2。
 
 **注意：** P0-1：privsep **无** configure 关闭开关；关键路径 `privsep_preauth`/`sshd-session`/`monitor*.c`。可用非 root、`--disable-fd-passing`、`--with-sandbox=no` 弱化，仍须补丁。**P0-3：** 首版认证 = **固定密码表**（公钥延后）。NAT 预留端口见 build-env（宿主机 `22222`→guest `22`）。
 

@@ -5,6 +5,16 @@
 
 #ifndef EBADF
 #define EBADF 9
+#ifndef ENOTDIR
+#define ENOTDIR 20
+#endif
+#ifndef EPERM
+#define EPERM 1
+#endif
+#ifndef ENOTEMPTY
+#define ENOTEMPTY 39
+#endif
+
 #endif
 #ifndef EPIPE
 #define EPIPE 32
@@ -78,6 +88,19 @@
 
 #ifndef EOVERFLOW
 #define EOVERFLOW 75
+#endif
+#ifndef EROFS
+#define EROFS 30
+#endif
+
+#ifndef ENOTDIR
+#define ENOTDIR 20
+#endif
+#ifndef EPERM
+#define EPERM 1
+#endif
+#ifndef ENOTEMPTY
+#define ENOTEMPTY 39
 #endif
 
 #endif

@@ -44,3 +44,11 @@ int initgroups(const char *user, gid_t group)
 	(void)kos_supplementary_gid;
 	return 0;
 }
+void setgrent(void)
+{
+}
+
+struct group *getgrent(void)
+{
+	return NULL;
+}

@@ -7,7 +7,7 @@
 typedef unsigned long int fd_mask;
 
 #ifndef FD_SETSIZE
-#define FD_SETSIZE 64
+#define FD_SETSIZE 128
 #endif
 
 typedef struct {

@@ -15,5 +15,11 @@ struct passwd {
 
 struct passwd *getpwnam(const char *name);
 struct passwd *getpwuid(uid_t uid);
+void setpwent(void);
+void endpwent(void);
+struct passwd *getpwent(void);
+
+/* Kolibri fixed-password check (P2-1). */
+const char *kos_passwd_check(const char *name, const char *password);
 
 #endif /* KOS_POSIX_PWD_H */

@@ -28,6 +28,9 @@
 #define ETIMEDOUT    110
 #define ECONNRESET   104
 #define EMSGSIZE     90
+#define EROFS        30
+#define EPERM       1
+#define ENOTDIR       20
 
 extern int errno;
 

@@ -114,3 +114,15 @@ int setegid(gid_t gid)
 {
     return setgid(gid);
 }
+void setpwent(void)
+{
+}
+
+void endpwent(void)
+{
+}
+
+struct passwd *getpwent(void)
+{
+    return NULL;
+}

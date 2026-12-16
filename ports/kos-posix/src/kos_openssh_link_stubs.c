@@ -21,6 +21,7 @@
 #include <netdb.h>
 #include <poll.h>
 #include <pwd.h>
+#include <grp.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -364,3 +365,138 @@ int _ssh_mkstemp(char *template)
 	return open(template, O_RDWR | O_CREAT | O_TRUNC, 0600);
 }
 #endif
+
+int setitimer(int which, const struct itimerval *value, struct itimerval *ovalue)
+{
+	(void)which;
+	(void)value;
+	if (ovalue) {
+		ovalue->it_interval.tv_sec = 0;
+		ovalue->it_interval.tv_usec = 0;
+		ovalue->it_value.tv_sec = 0;
+		ovalue->it_value.tv_usec = 0;
+	}
+	return 0;
+}
+
+int getitimer(int which, struct itimerval *value)
+{
+	(void)which;
+	if (!value) {
+		errno = EFAULT;
+		return -1;
+	}
+	value->it_interval.tv_sec = 0;
+	value->it_interval.tv_usec = 0;
+	value->it_value.tv_sec = 0;
+	value->it_value.tv_usec = 0;
+	return 0;
+}
+
+int setgroups(int ngroups, const gid_t *grouplist)
+{
+	(void)ngroups;
+	(void)grouplist;
+	return 0;
+}
+
+int chroot(const char *path)
+{
+	(void)path;
+	errno = ENOSYS;
+	return -1;
+}
+
+
+char *getcwd(char *buf, size_t size)
+{
+	const char *cwd = "/";
+	if (!buf) {
+		buf = malloc(4);
+		if (!buf)
+			return NULL;
+		strcpy(buf, cwd);
+		return buf;
+	}
+	if (size < 2) {
+		errno = ERANGE;
+		return NULL;
+	}
+	strncpy(buf, cwd, size - 1);
+	buf[size - 1] = '\0';
+	return buf;
+}
+
+int chdir(const char *path)
+{
+	(void)path;
+	return 0;
+}
+
+ssize_t readlink(const char *path, char *buf, size_t bufsiz)
+{
+	(void)path;
+	(void)buf;
+	(void)bufsiz;
+	errno = EINVAL;
+	return -1;
+}
+
+int symlink(const char *path1, const char *path2)
+{
+	(void)path1;
+	(void)path2;
+	errno = ENOSYS;
+	return -1;
+}
+
+int fsync(int fd)
+{
+	(void)fd;
+	return 0;
+}
+
+int ftruncate(int fd, off_t length)
+{
+	(void)fd;
+	(void)length;
+	errno = ENOSYS;
+	return -1;
+}
+
+int truncate(const char *path, off_t length)
+{
+	(void)path;
+	(void)length;
+	errno = ENOSYS;
+	return -1;
+}
+
+char *ttyname(int fd)
+{
+	(void)fd;
+	return NULL;
+}
+
+int getgroups(int size, gid_t list[])
+{
+	if (size < 0) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (size == 0)
+		return 1;
+	if (list)
+		list[0] = getgid();
+	return 1;
+}
+
+
+
+
+int tcsendbreak(int fd, int duration)
+{
+	(void)fd;
+	(void)duration;
+	return 0;
+}

@@ -1,8 +1,9 @@
-#ifndef KOS_POSIX_PATHS_STD_H
-#define KOS_POSIX_PATHS_STD_H
-
-/* Minimal <paths.h> for OpenSSH (HAVE_PATHS_H). */
-#define _PATH_PASSWD "/etc/passwd"
-#define _PATH_GROUP  "/etc/group"
-
+#ifndef KOS_POSIX_PATHS_COMPAT_H
+#define KOS_POSIX_PATHS_COMPAT_H
+#ifndef _PATH_MAILDIR
+#define _PATH_MAILDIR "/tmp"
+#endif
+#ifndef _PATH_NOLOGIN
+#define _PATH_NOLOGIN "/sys/settings/ssh/nologin"
+#endif
 #endif
