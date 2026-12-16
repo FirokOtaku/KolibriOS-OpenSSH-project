@@ -1,6 +1,6 @@
 # Plan：将 OpenSSH 移植到 KolibriOS
 
-**状态总览：** P0-1～P0-3、P1-1、P1-2、**P1-3** 已完成修改。guest 内 LibreSSL 版 MENUET02 `ssh` 已用公钥认证连到宿主机测试 SSH 服务，并执行远程命令 `true`（客户端 Exit status 0，服务端 `session command='true'`）。远端输出 `KOS_SMOKE_SSH_OK` 尚未落到 guest 的 `ssh-stdout.txt`（文件为 0 字节）。P2-1 已完成修改：guest 内 MENUET02 sshd 监听 0.0.0.0:23，宿主机标准 ssh 客户端经 2223 连入，收到 SSH-2.0-OpenSSH_9.9，并用固定密码表完成用户 kos 的密码认证（客户端 Authenticated using "password"，服务端 Kolibri password check ok for user kos）。认证后的会话通道已建立，随后读连接报 No buffer space available，远程命令未执行；会话与本机命令行留给 P2-2。  
+**状态总览：** P0-1～P0-3、P1-1、P1-2、**P1-3** 已完成修改。guest 内 LibreSSL 版 MENUET02 `ssh` 已用公钥认证连到宿主机测试 SSH 服务，并执行远程命令 `true`（客户端 Exit status 0，服务端 `session command='true'`）。远端输出 `KOS_SMOKE_SSH_OK` 尚未落到 guest 的 `ssh-stdout.txt`（文件为 0 字节）。P2-1 已完成修改：guest 内 MENUET02 sshd 监听 0.0.0.0:23，宿主机标准 ssh 客户端经 2223 连入，收到 SSH-2.0-OpenSSH_9.9，并用固定密码表完成用户 kos 的密码认证（客户端 Authenticated using "password"，服务端 Kolibri password check ok for user kos）。认证后的会话通道已建立，随后读连接报 No buffer space available，远程命令未执行；会话与本机命令行留给 P2-2。**P2-2 已完成修改**（见进度表与 P2-2 节）。  
 **目标：** 在 KolibriOS 上运行可用的 OpenSSH **客户端**与 **服务端**（`ssh` / `sshd`），并在本机 VirtualBox 虚拟机中完成联通验证。  
 **工作区：** `I:\projects\kolibri-os-openssh-project`（已 `git init` + shallow submodule）  
 **测试 VM：** `I:\vms\KolibriOS`（VirtualBox 名 `KolibriOS`，NAT + Am79C973）
@@ -18,7 +18,7 @@
 | P1-2 | 依赖 | zlib（已有）+ LibreSSL/OpenSSL 或 `--without-openssl` 路径 | 已完成修改 | `docs/deps-crypto-zlib.md`；`fetch-libressl`+`libressl-kos`；`zlib_smoke`/`crypto_smoke`；configure 冒烟脚本 |
 | P1-3 | 客户端 MVP | OpenSSH `ssh` 能连出到外部 OpenSSH 服务器 | 已完成修改 | guest 内 MENUET02 `ssh`（LibreSSL 3.9.1）已连 `10.0.2.2:2221`，公钥认证通过并执行远程命令 `true`，Exit status 0；服务端记录 `session command='true'`。远端 stdout 落盘仍为 0 字节；`dup`/`dup2` 仍是桩，会话改用独立文件 sink。见 `docs/openssh-client-mvp.md` |
 | P2-1 | 服务端 MVP | `sshd` 监听并接受外部连接（密码或公钥其一） | 已完成修改 | guest MENUET02 sshd 监听 :23；宿主机 ssh 经 2223 密码认证成功。认证后会话建立，随后 No buffer space available，远程命令未执行。临时默认 shell 为 `/hd1/1/ssh`，因为 `/sys/cmd` 不存在。 |
-| P2-2 | 会话 | 伪终端 / shell / 基本通道（exec、可选 scp/sftp） | 未开始 | 注意：`openpty` 现为假句柄；须接到 **Kolibri 本机命令行**（`/sys/cmd`） |
+| P2-2 | 会话 | 伪终端 / shell / 基本通道（exec、可选 scp/sftp） | 已完成修改 | 英文镜像无 `/sys/cmd`，默认 `/sys/shell`。console.obj 无法导出 GUI shell stdio；会话托管 Shell 0.8.4 命令集（# / ps / help / exit），ps 走 syscall 9。假 PTY 清理跳过空 monitor。交互 exit 后可再连 true Exit 0。证据 tmp/261216_sshd-server/ssh-p22j-*。 |
 | P3-1 | 加固与裁剪 | 算法集、配置文件、host key、文档与镜像集成 | 未开始 | |
 | P3-2 | 验收 | VM 双向联通测试清单全部通过 | 未开始 | |
 
@@ -312,7 +312,7 @@ git submodule update --init --depth 1
 
 ### P2-2 — 会话与通道
 
-**状态：** 未开始
+**状态：** 已完成修改
 
 **注意：** **P0-3 已锁定**：交互会话必须接到 **Kolibri 本机命令行**（优先 `/sys/cmd`）；不得默认降级为仅 remote-exec。PTY 可用管道/console 冒充，但用户体验应是可打命令的 shell。
 
@@ -323,6 +323,15 @@ git submodule update --init --depth 1
 3. 多连接：确认第二路并发连接不崩溃（哪怕串行处理）。
 
 **验收：** 交互命令行可用；断开后服务仍可接受新连接。
+
+
+**本轮进展（2026-12-17）：**
+
+- 英文 LiveCD 无 /sys/cmd；默认 /sys/shell（Shell 0.8.4）。console.obj 无法把 GUI stdio 接到 SSH。
+- kos_session + kos_nativeshell 在管道上托管同套命令体验（#、help/ps/pwd/echo/exit）；ps 用 _ksys_thread_info。builtin shell 可启动 GUI /sys/shell。
+- 重连：mm_session_pty_cleanup2 在 pmonitor is NULL 时跳过 mm_request_send；collect_children 静默 reap。
+- 实测：ssh-p22j-interactive.txt / true2.txt / true3.txt / sshdlog-p22j.txt（listening for next client）。
+- scp/sftp 后置；未推送。
 
 ---
 

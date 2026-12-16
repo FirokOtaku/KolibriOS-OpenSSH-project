@@ -11,7 +11,13 @@
 #define KOS_PATH_SSH_HOST_KEYS   KOS_PATH_SSH_ROOT "hostkeys/"
 #define KOS_PATH_SSH_USERS_INI   KOS_PATH_SSH_ROOT "users.ini"
 
-/* Planned session backend (P2-2); override at integration if image differs. */
-#define KOS_PATH_DEFAULT_SHELL   "/hd1/1/ssh"
+/*
+ * Session backend shell binary on the current en_US image is /sys/shell
+ * (ramdisk SHELL 0.8.4). There is no /sys/cmd. Stock /sys/shell uses
+ * console.obj and cannot export stdio to SSH; interactive sessions host
+ * the same Shell command set on pipes (kos_nativeshell). Builtin "shell"
+ * still launches the GUI /sys/shell binary.
+ */
+#define KOS_PATH_DEFAULT_SHELL   "/sys/shell"
 
 #endif /* KOS_POSIX_PATHS_H */

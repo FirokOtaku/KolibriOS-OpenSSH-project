@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include <kos_posix/sock.h>
+#include <kos_posix/pipe.h>
 #include <poll.h>
 #include <sys/errno.h>
 #include <sys/ksys.h>
@@ -24,6 +25,9 @@ static int kos_fd_readable(int fd)
 {
     char probe;
     ssize_t n;
+
+    if (kos_pipe_is_pipe(fd))
+        return kos_pipe_readable(fd) ? 1 : 0;
 
     if (!kos_sock_is_socket(fd)) {
         /*
@@ -45,6 +49,8 @@ static int kos_fd_readable(int fd)
 
 static int kos_fd_writable(int fd)
 {
+    if (kos_pipe_is_pipe(fd))
+        return kos_pipe_writable(fd) ? 1 : 0;
     /* Non-sockets: not writable via this poll path. */
     if (!kos_sock_is_socket(fd))
         return 0;

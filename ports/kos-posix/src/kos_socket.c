@@ -293,6 +293,8 @@ ssize_t send(int sockfd, const void *buf, size_t len, int flags)
     int ret = kos_sys75(KOS_SOCK_OP_SEND, kfd, (int)(intptr_t)buf, (int)len, flags);
     if (ret < 0) {
         kos_sock_set_errno_from_ret(ret);
+        if ((flags & MSG_DONTWAIT) && errno == ENOBUFS)
+            errno = EWOULDBLOCK;
         return -1;
     }
     return (ssize_t)ret;
@@ -313,6 +315,9 @@ ssize_t recv(int sockfd, void *buf, size_t len, int flags)
     int ret = kos_sys75(KOS_SOCK_OP_RECV, kfd, (int)(intptr_t)buf, (int)len, flags);
     if (ret < 0) {
         kos_sock_set_errno_from_ret(ret);
+        /* Nonblocking empty/transient: Kolibri may return ENOBUFS(1) instead of EWOULDBLOCK(6). */
+        if ((flags & MSG_DONTWAIT) && errno == ENOBUFS)
+            errno = EWOULDBLOCK;
         return -1;
     }
     return (ssize_t)ret;

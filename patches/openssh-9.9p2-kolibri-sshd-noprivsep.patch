@@ -33,8 +33,115 @@ index 67dec88..503512f 100644
  		authctxt->user = xstrdup(user);
  		if (authctxt->pw && strcmp(service, "ssh-connection")==0) {
  			authctxt->valid = 1;
+diff --git a/channels.c b/channels.c
+index a23fde4..89f2436 100644
+--- a/channels.c
++++ b/channels.c
+@@ -739,6 +739,10 @@ channel_free(struct ssh *ssh, Channel *c)
+ 	Channel *other;
+ 	struct channel_confirm *cc;
+ 
++	logit("KOS: channel_free id=%d type=%d ctype=%s remote=%s",
++	    c->self, c->type, c->ctype ? c->ctype : "?",
++	    c->remote_name ? c->remote_name : "?");
++
+ 	for (n = 0, i = 0; i < sc->channels_alloc; i++) {
+ 		if ((other = sc->channels[i]) == NULL)
+ 			continue;
+diff --git a/clientloop.c b/clientloop.c
+index 8ed8b1c..52f9c50 100644
+--- a/clientloop.c
++++ b/clientloop.c
+@@ -2783,6 +2783,13 @@ client_session2_setup(struct ssh *ssh, int id, int want_tty, int want_subsystem,
+ 		if ((r = sshpkt_send(ssh)) != 0)
+ 			fatal_fr(r, "send shell");
+ 	}
++	/* KolibriOS: flush exec/shell request immediately (poll may not) */
++	{
++		int wr = ssh_packet_write_wait(ssh);
++		logit("KOS: session setup write_wait r=%d", wr);
++		if (wr != 0)
++			fatal_fr(wr, "KOS session setup flush");
++	}
+ 
+ 	session_setup_complete = 1;
+ 	client_repledge();
+diff --git a/dispatch.c b/dispatch.c
+index 6118147..de21d6a 100644
+--- a/dispatch.c
++++ b/dispatch.c
+@@ -129,6 +129,16 @@ ssh_dispatch_run_fatal(struct ssh *ssh, int mode, volatile sig_atomic_t *done)
+ {
+ 	int r;
+ 
+-	if ((r = ssh_dispatch_run(ssh, mode, done)) != 0)
++	if ((r = ssh_dispatch_run(ssh, mode, done)) != 0) {
++#ifdef KOLIBRIOS_NOPRIVSEP
++		/* Treat disconnect as end-of-session; allow accept-loop restart. */
++		if (r == SSH_ERR_DISCONNECTED || r == SSH_ERR_CONN_CLOSED ||
++		    r == SSH_ERR_CONN_TIMEOUT) {
++			logit("Kolibri: dispatch end r=%d err=%s", r, ssh_err(r));
++			return;
++		}
++#endif
++		logit("KOS_DISPATCH_FATAL r=%d err=%s", r, ssh_err(r));
+ 		sshpkt_fatal(ssh, r, "%s", __func__);
++	}
+ }
+diff --git a/misc.c b/misc.c
+index 1b4b55c..655e700 100644
+--- a/misc.c
++++ b/misc.c
+@@ -1532,7 +1532,22 @@ sanitise_stdfd(void)
+ {
+ 	int nullfd, dupfd;
+ 
++	/*
++	 * KolibriOS: libc CRT already opened fds 0/1/2 (console + debug board).
++	 * /dev/null does not exist; failing open used to exit(1) before getopt,
++	 * which made `ssh -V` show a blank console. Soft-fail when stdio exists.
++	 * Also mirror stderr onto the console write path when kos-posix provides it.
++	 */
++	{
++		extern void kos_mirror_stderr_to_console(void);
++		kos_mirror_stderr_to_console();
++	}
++
+ 	if ((nullfd = dupfd = open(_PATH_DEVNULL, O_RDWR)) == -1) {
++		if (fcntl(STDIN_FILENO, F_GETFL) != -1 &&
++		    fcntl(STDOUT_FILENO, F_GETFL) != -1 &&
++		    fcntl(STDERR_FILENO, F_GETFL) != -1)
++			return;
+ 		fprintf(stderr, "Couldn't open /dev/null: %s\n",
+ 		    strerror(errno));
+ 		exit(1);
+@@ -2728,9 +2743,21 @@ stdfd_devnull(int do_stdin, int do_stdout, int do_stderr)
+ 	int devnull, ret = 0;
+ 
+ 	if ((devnull = open(_PATH_DEVNULL, O_RDWR)) == -1) {
+-		error_f("open %s: %s", _PATH_DEVNULL,
+-		    strerror(errno));
+-		return -1;
++		/* KolibriOS: no /dev/null — fall back to kos helper file fd */
++		extern int kos_open_devnull(void);
++		if ((devnull = kos_open_devnull()) == -1) {
++			error_f("open %s: %s", _PATH_DEVNULL,
++			    strerror(errno));
++			return -1;
++		}
++		logit("KOS: stdfd_devnull using kos_open_devnull fd=%d", devnull);
++	}
++	/* KolibriOS dup()/dup2() stubs: dup(fd)==fd — cannot redirect; skip */
++	if (dup(devnull) == devnull) {
++		logit("KOS: stdfd_devnull skipped (dup stub); session uses sinks");
++		if (devnull > STDERR_FILENO)
++			close(devnull);
++		return 0;
+ 	}
+ 	if ((do_stdin && dup2(devnull, STDIN_FILENO) == -1) ||
+ 	    (do_stdout && dup2(devnull, STDOUT_FILENO) == -1) ||
 diff --git a/monitor_wrap.c b/monitor_wrap.c
-index 5358c77..e4f9c5d 100644
+index 5358c77..11098a3 100644
 --- a/monitor_wrap.c
 +++ b/monitor_wrap.c
 @@ -406,6 +406,10 @@ out:
@@ -80,7 +187,26 @@ index 5358c77..e4f9c5d 100644
  	struct sshbuf *m;
  	int r, authenticated = 0;
  #ifdef USE_PAM
-@@ -853,6 +875,10 @@ mm_sshpam_free_ctx(void *ctxtp)
+@@ -680,6 +702,18 @@ mm_session_pty_cleanup2(Session *s)
+ 
+ 	if (s->ttyfd == -1)
+ 		return;
++#ifdef KOLIBRIOS_NOPRIVSEP
++	/*
++	 * No monitor on Kolibri: fake kpty handles must not call
++	 * mm_request_send(pmonitor->...) or fatal tears down sshd and
++	 * prevents kos_kolibri_next_conn reconnect.
++	 */
++	if (pmonitor == NULL) {
++		s->ptymaster = -1;
++		s->ttyfd = -1;
++		return;
++	}
++#endif
+ 	if ((m = sshbuf_new()) == NULL)
+ 		fatal_f("sshbuf_new failed");
+ 	if ((r = sshbuf_put_cstring(m, s->tty)) != 0)
+@@ -853,6 +887,10 @@ mm_sshpam_free_ctx(void *ctxtp)
  void
  mm_terminate(void)
  {
@@ -91,7 +217,7 @@ index 5358c77..e4f9c5d 100644
  	struct sshbuf *m;
  
  	if ((m = sshbuf_new()) == NULL)
-@@ -941,6 +967,10 @@ mm_bsdauth_respond(void *ctx, u_int numresponses, char **responses)
+@@ -941,6 +979,10 @@ mm_bsdauth_respond(void *ctx, u_int numresponses, char **responses)
  void
  mm_audit_event(struct ssh *ssh, ssh_audit_event_t event)
  {
@@ -102,8 +228,253 @@ index 5358c77..e4f9c5d 100644
  	struct sshbuf *m;
  	int r;
  
+diff --git a/serverloop.c b/serverloop.c
+index 757cc6f..8da5e23 100644
+--- a/serverloop.c
++++ b/serverloop.c
+@@ -89,6 +89,14 @@ extern struct sshauthopt *auth_opts;
+ 
+ static int no_more_sessions = 0; /* Disallow further sessions. */
+ 
++#ifdef KOLIBRIOS_NOPRIVSEP
++void
++kos_serverloop_reset_session_gate(void)
++{
++	no_more_sessions = 0;
++}
++#endif
++
+ static volatile sig_atomic_t child_terminated = 0;	/* The child has terminated. */
+ 
+ /* prototypes */
+@@ -273,7 +281,11 @@ process_input(struct ssh *ssh, int connection_in)
+ 		logit("Read error from remote host %s port %d: %s",
+ 		    ssh_remote_ipaddr(ssh), ssh_remote_port(ssh),
+ 		    strerror(errno));
++#ifdef KOLIBRIOS_NOPRIVSEP
++		return -1;
++#else
+ 		cleanup_exit(255);
++#endif
+ 	}
+ 	return -1;
+ }
+@@ -305,6 +317,19 @@ collect_children(struct ssh *ssh)
+ 	pid_t pid;
+ 	int status;
+ 
++#ifdef KOLIBRIOS_NOPRIVSEP
++	/*
++	 * Virtual session workers do not deliver SIGCHLD. Reap quietly
++	 * every loop without flooding "Received SIGCHLD" debug lines.
++	 */
++	while ((pid = waitpid(-1, &status, WNOHANG)) > 0 ||
++	    (pid == -1 && errno == EINTR)) {
++		if (pid > 0)
++			session_close_by_pid(ssh, pid, status);
++	}
++	child_terminated = 0;
++	return;
++#endif
+ 	if (child_terminated) {
+ 		debug("Received SIGCHLD.");
+ 		while ((pid = waitpid(-1, &status, WNOHANG)) > 0 ||
+diff --git a/session.c b/session.c
+index c941511..4f215c3 100644
+--- a/session.c
++++ b/session.c
+@@ -390,6 +390,69 @@ xauth_valid_string(const char *s)
+ }
+ 
+ #define USE_PIPES 1
++
++#ifdef KOLIBRIOS_NOPRIVSEP
++#include <kos_posix/session.h>
++#include <kos_posix/paths.h>
++
++/*
++ * Fork-less session: pipes + kos_session_start worker.
++ * Used for both pty and no-pty paths (pty is pipe-emulated on Kolibri).
++ */
++static int
++kos_do_exec(struct ssh *ssh, Session *s, const char *command, int is_tty)
++{
++	int pin[2], pout[2], perr[2];
++	pid_t pid;
++	const char *shell;
++
++	if (s == NULL)
++		fatal("kos_do_exec: no session");
++
++	if (pipe(pin) == -1) {
++		error_f("pipe in: %.100s", strerror(errno));
++		return -1;
++	}
++	if (pipe(pout) == -1) {
++		error_f("pipe out: %.100s", strerror(errno));
++		close(pin[0]); close(pin[1]);
++		return -1;
++	}
++	if (pipe(perr) == -1) {
++		error_f("pipe err: %.100s", strerror(errno));
++		close(pin[0]); close(pin[1]);
++		close(pout[0]); close(pout[1]);
++		return -1;
++	}
++
++	session_proctitle(s);
++	shell = (s->pw && s->pw->pw_shell && s->pw->pw_shell[0])
++	    ? s->pw->pw_shell : KOS_PATH_DEFAULT_SHELL;
++
++	/* Worker takes child ends; parent keeps the opposite ends. */
++	pid = kos_session_start(pin[0], pout[1], perr[1], command, shell);
++	if (pid < 0) {
++		error_f("kos_session_start failed: %.100s", strerror(errno));
++		close(pin[0]); close(pin[1]);
++		close(pout[0]); close(pout[1]);
++		close(perr[0]); close(perr[1]);
++		return -1;
++	}
++	/* Parent closes child ends (already owned by worker / closed on true). */
++	/* pin[0], pout[1], perr[1] must not be closed again if worker took them.
++	 * kos_session_start always consumes those three fds.
++	 */
++	s->pid = pid;
++	ssh_packet_set_interactive(ssh, is_tty || s->display != NULL,
++	    options.ip_qos_interactive, options.ip_qos_bulk);
++	sshbuf_reset(loginmsg);
++	session_set_fds(ssh, s, pin[1], pout[0], perr[0],
++	    s->is_subsystem, is_tty);
++	logit("Kolibri: session worker pid=%ld command=%s shell=%s",
++	    (long)pid, command ? command : "(shell)", shell);
++	return 0;
++}
++#endif /* KOLIBRIOS_NOPRIVSEP */
+ /*
+  * This is called to fork and execute a command when we have no tty.  This
+  * will call do_child from the child, and server_loop from the parent after
+@@ -399,6 +462,9 @@ int
+ do_exec_no_pty(struct ssh *ssh, Session *s, const char *command)
+ {
+ 	pid_t pid;
++#ifdef KOLIBRIOS_NOPRIVSEP
++	return kos_do_exec(ssh, s, command, 0);
++#endif
+ #ifdef USE_PIPES
+ 	int pin[2], pout[2], perr[2];
+ 
+@@ -570,6 +636,11 @@ do_exec_pty(struct ssh *ssh, Session *s, const char *command)
+ 	int fdout, ptyfd, ttyfd, ptymaster;
+ 	pid_t pid;
+ 
++#ifdef KOLIBRIOS_NOPRIVSEP
++	/* Pipe-emulated PTY: ignore openpty placeholders. */
++	return kos_do_exec(ssh, s, command, 1);
++#endif
++
+ 	if (s == NULL)
+ 		fatal("do_exec_pty: no session");
+ 	ptyfd = s->ptyfd;
+diff --git a/ssh.c b/ssh.c
+index 0019281..0b73716 100644
+--- a/ssh.c
++++ b/ssh.c
+@@ -929,6 +929,11 @@ main(int ac, char **av)
+ 		case 'V':
+ 			fprintf(stderr, "%s, %s\n",
+ 			    SSH_RELEASE, SSH_OPENSSL_VERSION);
++			/* KolibriOS: also stdout so Console application shows the version
++			 * (stderr defaults to DBGBOARD via newlib init_stdio). */
++			fprintf(stdout, "%s, %s\n",
++			    SSH_RELEASE, SSH_OPENSSL_VERSION);
++			fflush(stdout);
+ 			exit(0);
+ 			break;
+ 		case 'w':
+@@ -2168,14 +2173,46 @@ ssh_session2_open(struct ssh *ssh)
+ 
+ 	if (options.stdin_null) {
+ 		in = open(_PATH_DEVNULL, O_RDONLY);
++		if (in == -1) {
++			extern int kos_open_devnull(void);
++			in = kos_open_devnull();
++			logit("KOS: stdin_null via kos_open_devnull fd=%d", in);
++		}
+ 	} else {
+ 		in = dup(STDIN_FILENO);
++		/* KolibriOS dup() stub returns same fd — force a null stdin copy */
++		if (in == STDIN_FILENO) {
++			extern int kos_open_devnull(void);
++			in = kos_open_devnull();
++			logit("KOS: dup(stdin) stub; using kos_open_devnull fd=%d", in);
++		}
+ 	}
+ 	out = dup(STDOUT_FILENO);
+ 	err = dup(STDERR_FILENO);
++	/*
++	 * KolibriOS: dup()/dup2() stubs return the same fd numbers (see
++	 * kos_openssh_link_stubs.c). Sharing stdout/stderr with the session
++	 * channel makes clientloop set O_NONBLOCK on the console and then
++	 * close it when the channel frees — session dies before open confirm.
++	 * Open dedicated sink files instead.
++	 */
++	if (out == STDOUT_FILENO || out < 0) {
++		out = open("/hd1/1/ssh-stdout.txt", O_WRONLY|O_CREAT|O_TRUNC, 0666);
++		if (out < 0)
++			out = open("/tmp0/1/ssh-stdout.txt", O_WRONLY|O_CREAT|O_TRUNC, 0666);
++		logit("KOS: session stdout sink fd=%d", out);
++	}
++	if (err == STDERR_FILENO || err < 0) {
++		err = open("/hd1/1/ssh-stderr.txt", O_WRONLY|O_CREAT|O_TRUNC, 0666);
++		if (err < 0)
++			err = open("/tmp0/1/ssh-stderr.txt", O_WRONLY|O_CREAT|O_TRUNC, 0666);
++		logit("KOS: session stderr sink fd=%d", err);
++	}
+ 
+ 	if (in == -1 || out == -1 || err == -1)
+ 		fatal("dup() in/out/err failed");
++	logit("KOS: session2_open in=%d out=%d err=%d tty_flag=%d",
++	    in, out, err, tty_flag);
+ 
+ 	window = CHAN_SES_WINDOW_DEFAULT;
+ 	packetmax = CHAN_SES_PACKET_DEFAULT;
+@@ -2191,6 +2228,14 @@ ssh_session2_open(struct ssh *ssh)
+ 	debug3_f("channel_new: %d", c->self);
+ 
+ 	channel_send_open(ssh, c->self);
++	/* KolibriOS: sshpkt_send only queues; auth path used write_wait.
++	 * Ensure CHANNEL_OPEN hits the wire before client_loop/poll. */
++	{
++		int wr = ssh_packet_write_wait(ssh);
++		logit("KOS: CHANNEL_OPEN write_wait r=%d", wr);
++		if (wr != 0)
++			fatal_fr(wr, "KOS CHANNEL_OPEN flush");
++	}
+ 	if (options.session_type != SESSION_TYPE_NONE)
+ 		channel_register_open_confirm(ssh, c->self,
+ 		    ssh_session2_setup, NULL);
+diff --git a/sshconnect.c b/sshconnect.c
+index 7cf6b63..6e6cad4 100644
+--- a/sshconnect.c
++++ b/sshconnect.c
+@@ -1478,9 +1478,12 @@ verify_host_key(char *host, struct sockaddr *hostaddr, struct sshkey *host_key,
+ 
+ 	if ((fp = sshkey_fingerprint(host_key,
+ 	    options.fingerprint_hash, SSH_FP_DEFAULT)) == NULL) {
+-		error_fr(r, "fingerprint host key");
+-		r = -1;
+-		goto out;
++		/* KolibriOS: digest/fingerprint may fail; do not abort hostkey check. */
++		debug_f("fingerprint host key unavailable; continuing");
++		if ((fp = strdup("(fingerprint-unavailable)")) == NULL) {
++			r = -1;
++			goto out;
++		}
+ 	}
+ 
+ 	if (sshkey_is_cert(host_key)) {
 diff --git a/sshd-session.c b/sshd-session.c
-index 4b79b9b..b5e5550 100644
+index 4b79b9b..5e350ea 100644
 --- a/sshd-session.c
 +++ b/sshd-session.c
 @@ -323,6 +323,13 @@ privsep_preauth_child(void)
@@ -120,7 +491,7 @@ index 4b79b9b..b5e5550 100644
  	int status, r;
  	pid_t pid;
  	struct ssh_sandbox *box = NULL;
-@@ -385,11 +392,17 @@ privsep_preauth(struct ssh *ssh)
+@@ -385,11 +392,19 @@ privsep_preauth(struct ssh *ssh)
  
  		return 0;
  	}
@@ -131,14 +502,16 @@ index 4b79b9b..b5e5550 100644
  privsep_postauth(struct ssh *ssh, Authctxt *authctxt)
  {
 +#ifdef KOLIBRIOS_NOPRIVSEP
-+	(void)ssh; (void)authctxt;
-+	debug("Kolibri: privsep_postauth skipped");
++	(void)authctxt;
++	/* Direct mode: still mark the packet layer authenticated. */
++	ssh_packet_set_authenticated(ssh);
++	debug("Kolibri: privsep_postauth skipped (packet marked authenticated)");
 +	return;
 +#else
  	int skip_privdrop = 0;
  
  	/*
-@@ -443,6 +456,8 @@ privsep_postauth(struct ssh *ssh, Authctxt *authctxt)
+@@ -443,6 +458,8 @@ privsep_postauth(struct ssh *ssh, Authctxt *authctxt)
  	 * this information is not part of the key state.
  	 */
  	ssh_packet_set_authenticated(ssh);
@@ -147,7 +520,7 @@ index 4b79b9b..b5e5550 100644
  }
  
  static void
-@@ -862,6 +877,98 @@ set_process_rdomain(struct ssh *ssh, const char *name)
+@@ -862,6 +879,105 @@ set_process_rdomain(struct ssh *ssh, const char *name)
  #endif
  }
  
@@ -210,23 +583,31 @@ index 4b79b9b..b5e5550 100644
 +{
 +	struct sockaddr_in addr, peer;
 +	socklen_t peerlen;
-+	int listen_fd, client_fd;
++	int client_fd;
 +	int on = 1;
++	/* Keep listen socket for reconnect after session ends (P2-2). */
++	static int listen_fd = -1;
++	static int listen_port = -1;
 +
-+	memset(&addr, 0, sizeof(addr));
-+	addr.sin_family = AF_INET;
-+	addr.sin_port = htons((u_short)port);
-+	addr.sin_addr.s_addr = htonl(INADDR_ANY);
++	if (listen_fd < 0 || listen_port != port) {
++		if (listen_fd >= 0)
++			close(listen_fd);
++		memset(&addr, 0, sizeof(addr));
++		addr.sin_family = AF_INET;
++		addr.sin_port = htons((u_short)port);
++		addr.sin_addr.s_addr = htonl(INADDR_ANY);
 +
-+	listen_fd = socket(AF_INET, SOCK_STREAM, 0);
-+	if (listen_fd < 0)
-+		fatal("Kolibri: socket: %s", strerror(errno));
-+	(void)setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
-+	if (bind(listen_fd, (struct sockaddr *)&addr, KOS_SOCKADDR_IN_LEN) < 0)
-+		fatal("Kolibri: bind port %d: %s", port, strerror(errno));
-+	if (listen(listen_fd, 4) < 0)
-+		fatal("Kolibri: listen: %s", strerror(errno));
-+	logit("Kolibri sshd listening on 0.0.0.0:%d", port);
++		listen_fd = socket(AF_INET, SOCK_STREAM, 0);
++		if (listen_fd < 0)
++			fatal("Kolibri: socket: %s", strerror(errno));
++		(void)setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
++		if (bind(listen_fd, (struct sockaddr *)&addr, KOS_SOCKADDR_IN_LEN) < 0)
++			fatal("Kolibri: bind port %d: %s", port, strerror(errno));
++		if (listen(listen_fd, 4) < 0)
++			fatal("Kolibri: listen: %s", strerror(errno));
++		listen_port = port;
++		logit("Kolibri sshd listening on 0.0.0.0:%d", port);
++	}
 +
 +	for (;;) {
 +		peerlen = sizeof(peer);
@@ -237,8 +618,7 @@ index 4b79b9b..b5e5550 100644
 +			error("Kolibri: accept: %s", strerror(errno));
 +			continue;
 +		}
-+		logit("Kolibri: accepted fd=%d", client_fd);
-+		close(listen_fd);
++		logit("Kolibri: accepted fd=%d (listen kept open)", client_fd);
 +		return client_fd;
 +	}
 +}
@@ -246,7 +626,7 @@ index 4b79b9b..b5e5550 100644
  /*
   * Main program for the daemon.
   */
-@@ -1030,8 +1137,13 @@ main(int ac, char **av)
+@@ -1030,8 +1146,13 @@ main(int ac, char **av)
  
  	debug("sshd version %s, %s", SSH_VERSION, SSH_OPENSSL_VERSION);
  
@@ -261,7 +641,7 @@ index 4b79b9b..b5e5550 100644
  
  	closefrom(REEXEC_MIN_FREE_FD);
  
-@@ -1066,16 +1178,49 @@ main(int ac, char **av)
+@@ -1066,16 +1187,49 @@ main(int ac, char **av)
  	/* Fetch our configuration */
  	if ((cfg = sshbuf_new()) == NULL)
  		fatal("sshbuf_new config buf failed");
@@ -312,7 +692,7 @@ index 4b79b9b..b5e5550 100644
  	if ((privsep_pw = getpwnam(SSH_PRIVSEP_USER)) == NULL) {
  		if (privsep_chroot || options.kerberos_authentication)
  			fatal("Privilege separation user %s does not exist",
-@@ -1087,7 +1232,11 @@ main(int ac, char **av)
+@@ -1087,7 +1241,11 @@ main(int ac, char **av)
  	}
  	endpwent();
  
@@ -325,22 +705,25 @@ index 4b79b9b..b5e5550 100644
  		startup_pipe = dup(REEXEC_STARTUP_PIPE_FD);
  		close(REEXEC_STARTUP_PIPE_FD);
  		/*
-@@ -1182,7 +1331,13 @@ main(int ac, char **av)
+@@ -1182,7 +1340,16 @@ main(int ac, char **av)
  	/* ignore SIGPIPE */
  	ssh_signal(SIGPIPE, SIG_IGN);
  
 -	/* Get a connection, either from inetd or rexec */
 +	/* Get a connection: Kolibri listen, inetd, or rexec */
 +#ifdef KOLIBRIOS_NOPRIVSEP
++kos_kolibri_next_conn:
 +	if (!rexeced_flag && !inetd_flag) {
 +		int port = options.ports[0];
++		extern void kos_serverloop_reset_session_gate(void);
++		kos_serverloop_reset_session_gate();
 +		sock_in = sock_out = kos_kolibri_listen_accept(port);
 +	} else
 +#endif
  	if (inetd_flag) {
  		/*
  		 * NB. must be different fd numbers for the !socket case,
-@@ -1319,12 +1474,16 @@ main(int ac, char **av)
+@@ -1319,12 +1486,16 @@ main(int ac, char **av)
  	do_ssh2_kex(ssh);
  	do_authentication2(ssh);
  
@@ -357,7 +740,32 @@ index 4b79b9b..b5e5550 100644
  
   authenticated:
  	/*
-@@ -1409,6 +1568,16 @@ sshd_hostkey_sign(struct ssh *ssh, struct sshkey *privkey,
+@@ -1401,7 +1572,24 @@ main(int ac, char **av)
+ 
+ 	mm_terminate();
+ 
++#ifdef KOLIBRIOS_NOPRIVSEP
++	/*
++	 * Stay alive and accept the next client. Per-connection objects are
++	 * recreated after kos_kolibri_next_conn. Listen socket stays open.
++	 */
++	the_active_state = NULL;
++	the_authctxt = NULL;
++	authctxt = NULL;
++	ssh = NULL;
++	if (loginmsg != NULL) {
++		sshbuf_free(loginmsg);
++		loginmsg = NULL;
++	}
++	logit("Kolibri: connection closed; listening for next client");
++	goto kos_kolibri_next_conn;
++#else
+ 	exit(0);
++#endif
+ }
+ 
+ int
+@@ -1409,6 +1597,16 @@ sshd_hostkey_sign(struct ssh *ssh, struct sshkey *privkey,
      struct sshkey *pubkey, u_char **signature, size_t *slenp,
      const u_char *data, size_t dlen, const char *alg)
  {
@@ -374,7 +782,7 @@ index 4b79b9b..b5e5550 100644
  	if (privkey) {
  		if (mm_sshkey_sign(ssh, privkey, signature, slenp,
  		    data, dlen, alg, options.sk_provider, NULL,
-@@ -1421,6 +1590,7 @@ sshd_hostkey_sign(struct ssh *ssh, struct sshkey *privkey,
+@@ -1421,6 +1619,7 @@ sshd_hostkey_sign(struct ssh *ssh, struct sshkey *privkey,
  			fatal_f("pubkey sign failed");
  	}
  	return 0;
@@ -382,3 +790,6 @@ index 4b79b9b..b5e5550 100644
  }
  
  /* SSH2 key exchange */
+diff --git a/sshpty.c b/sshpty.c
+index cae0b97..7f38fdc 100644
+Binary files a/sshpty.c and b/sshpty.c differ

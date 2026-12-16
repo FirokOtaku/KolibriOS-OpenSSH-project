@@ -51,16 +51,7 @@ int dup2(int oldfd, int newfd)
 	return newfd;
 }
 
-int pipe(int pfd[2])
-{
-	if (!pfd) {
-		errno = EFAULT;
-		return -1;
-	}
-	pfd[0] = pfd[1] = -1;
-	errno = ENOSYS;
-	return -1;
-}
+/* pipe() implemented in kos_pipe.c */
 
 int socketpair(int domain, int type, int protocol, int sv[2])
 {

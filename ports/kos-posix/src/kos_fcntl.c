@@ -2,6 +2,7 @@
 
 #include <fcntl.h>
 #include <kos_posix/sock.h>
+#include <kos_posix/pipe.h>
 #include <sys/errno.h>
 #include <sys/socket.h>
 
@@ -18,6 +19,9 @@ int fcntl(int fd, int cmd, ...)
      * Calling setsockopt on console/file fds (e.g. after stub dup returns
      * the same stdout fd for a channel) can confuse the Kolibri stack.
      */
+    if (kos_pipe_is_pipe(fd))
+        return kos_pipe_fcntl(fd, cmd, arg);
+
     if (!kos_sock_is_socket(fd)) {
         switch (cmd) {
         case F_GETFL:
