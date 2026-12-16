@@ -33,6 +33,8 @@ powershell -ExecutionPolicy Bypass -File scripts\build-tcp-echo.ps1
 
 Produces `hello`, `tcp_echo`, and `kos_posix_test` under `tmp\261215 tcp-echo-build\`.
 
+Zlib smoke (P1-2): `scripts/build-deps-smoke.ps1` → `ports/kos-posix/examples/zlib_smoke.c`, link `-lz.dll` from `C:\environments\kos32-sdk\lib`.
+
 ## Limits
 
 - No real `fork` or kernel PTY; sshd must use threads/tasks (P2-1) and console/pipe backend (P2-2).

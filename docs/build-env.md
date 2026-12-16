@@ -92,3 +92,22 @@ VM 名：`KolibriOS`（`I:\vms\KolibriOS`）
 # 示例：向 NAT 转发端口发数据
 Test-NetConnection 127.0.0.1 -Port 2222
 ```
+
+## P1-2 依赖冒烟（zlib / LibreSSL 方向）
+
+详见 [`docs/deps-crypto-zlib.md`](deps-crypto-zlib.md)。
+
+```powershell
+$env:PATH = "C:\environments\kos32-gcc\msys\home\autobuild\tools\win32\bin;$env:PATH"
+# 未解压 LibreSSL 时会自动调用 fetch（需代理 11080）
+powershell -ExecutionPolicy Bypass -File scripts\fetch-libressl.ps1
+powershell -ExecutionPolicy Bypass -File scripts\build-deps-smoke.ps1
+powershell -ExecutionPolicy Bypass -File scripts\build-libressl-minimal.ps1
+```
+
+| 产物 | 说明 |
+|------|------|
+| `tmp\261216 deps-smoke-build\zlib_smoke` | 链接 `C:\environments\kos32-sdk\lib\libz.dll.a` |
+| `tmp\261216 libressl-kos-build\crypto_smoke` | 链入自编译 `chacha.o`（非完整 libcrypto） |
+
+OpenSSH `--without-openssl` 配置草稿：`scripts/configure-openssh-smoke.ps1` / `.sh`（**非交付**）。

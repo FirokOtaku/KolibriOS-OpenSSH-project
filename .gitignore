@@ -19,6 +19,11 @@ AGENTS.md
 .DS_Store
 Thumbs.db
 
+# 上游解压树（用 scripts/fetch-libressl.ps1 复现）
+third_party/libressl/*
+!third_party/libressl/.gitkeep
+!third_party/libressl/README.kos.md
+
 # patches / ports 占位目录
 !patches/.gitkeep
 !scripts/.gitkeep

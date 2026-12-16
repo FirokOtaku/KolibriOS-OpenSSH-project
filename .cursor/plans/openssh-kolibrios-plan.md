@@ -1,6 +1,6 @@
 # Plan：将 OpenSSH 移植到 KolibriOS
 
-**状态总览：** P0-1～P0-3、P1-1 已完成修改（P0-2 guest 内 echo 实机联通仍待开机验证）  
+**状态总览：** P0-1～P0-3、P1-1、P1-2 已完成修改（P0-2 guest 内 echo 实机联通仍待开机验证；LibreSSL 全量 libcrypto 仍进行中）  
 **目标：** 在 KolibriOS 上运行可用的 OpenSSH **客户端**与 **服务端**（`ssh` / `sshd`），并在本机 VirtualBox 虚拟机中完成联通验证。  
 **工作区：** `I:\projects\kolibri-os-openssh-project`（已 `git init` + shallow submodule）  
 **测试 VM：** `I:\vms\KolibriOS`（VirtualBox 名 `KolibriOS`，NAT + Am79C973）
@@ -15,7 +15,7 @@
 | P0-2 | 环境 | 安装 kos32-gcc + SDK，打通「Hello + TCP echo」闭环 | 已完成修改 | 工具链+SDK；`kos-posix` socket75；编出 hello/tcp_echo；NAT 2222/22222；共享夹 kosbuild。guest 内实机 echo 联通待开机验证 |
 | P0-3 | 门禁决策 | POSIX/进程模型缺口清单 → 选定移植策略（见决策） | 已完成修改 | 主线锁定；首版固定密码表；会话接 Kolibri 本机命令行（非仅 exec） |
 | P1-1 | 兼容层 | 最小 POSIX / 网络 / 用户 / 熵源 shim | 已完成修改 | socket 补 getsockopt/setsockopt/select/poll/fcntl；熵/静态 passwd/fork 桩/openpty 骨架；`/sys/settings/ssh/`；`kos_posix_test` 编过 |
-| P1-2 | 依赖 | zlib（已有）+ LibreSSL/OpenSSL 或 `--without-openssl` 路径 | 未开始 | 注意：链接时加 `-I ports/kos-posix/include`；`kos_entropy_bytes` 对接 libcrypto RAND |
+| P1-2 | 依赖 | zlib（已有）+ LibreSSL/OpenSSL 或 `--without-openssl` 路径 | 已完成修改 | `docs/deps-crypto-zlib.md`；`fetch-libressl`+`libressl-kos`；`zlib_smoke`/`crypto_smoke`；configure 冒烟脚本 |
 | P1-3 | 客户端 MVP | OpenSSH `ssh` 能连出到外部 OpenSSH 服务器 | 未开始 | 注意：configure 注入 kos-posix；客户端可不 `fork` |
 | P2-1 | 服务端 MVP | `sshd` 监听并接受外部连接（密码或公钥其一） | 未开始 | 注意：首版 **密码表** + `kos_passwd_check`；`kos_process_spawn_worker` 待实现；privsep 弱化 |
 | P2-2 | 会话 | 伪终端 / shell / 基本通道（exec、可选 scp/sftp） | 未开始 | 注意：`openpty` 现为假句柄；须接到 **Kolibri 本机命令行**（`/sys/cmd`） |
@@ -247,7 +247,7 @@ git submodule update --init --depth 1
 
 ### P1-2 — 加密与压缩依赖
 
-**状态：** 未开始
+**状态：** 已完成修改
 
 **注意：** P0-1：`--without-openssl` 仅剩 ed25519/curve25519/chacha/aes-ctr；与官方 asm 客户端（需 RSA host key + DH-GEX）**不能互操作**。要对齐官方 `ssh` 冒烟，须有 LibreSSL 或至少 RSA 能力。
 
@@ -261,6 +261,10 @@ git submodule update --init --depth 1
 **涉及路径：** `ports/libressl-kos/` 或 `ports/openssl-kos/`、`tmp/…`
 
 **验收：** 样例程序完成一次 AES/ChaCha 或 RSA/Ed25519 运算；OpenSSH `configure`（交叉）能找到 libcrypto。
+
+**对其它条目的影响：** P1-3 交叉 `configure` 须 `CPPFLAGS` 先 `-I ports/kos-posix/include`，再 newlib/zlib；正线 `LDFLAGS` 追加 `-lz.dll` 与日后 `libcrypto.a`；`kos_entropy_bytes` 在链上 libcrypto 后改接 `RAND_*`。**P2-1** 入站 host key / RSA 依赖 LibreSSL 全量就绪，禁止把 `--without-openssl` 当交付。
+
+**落地简述：** 钉 **LibreSSL 3.9.1**（`scripts/fetch-libressl.ps1`，`third_party/libressl/README.kos.md`，上游树 gitignore）；`docs/deps-crypto-zlib.md` 写清 SDK **`libz.dll.a` / `libz.a`** 链接法；`zlib_smoke` + `build-deps-smoke.ps1` 编过；`ports/libressl-kos/` + `build-libressl-minimal.ps1` 用 `kos32-gcc -c` 编过 `chacha.c` 并链出 **`crypto_smoke`**；`try-configure.sh` 记录 autotools/WSL link 检测阻塞；`configure-openssh-smoke.{ps1,sh}` 列出 `--without-openssl` 预期开关。故意未完成：全量 `libcrypto.a`、`opensslconf.h` 生成、OpenSSH `configure` 找到 libcrypto、AES/RSA 单测。
 
 ---
 
