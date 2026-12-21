@@ -1,6 +1,6 @@
 ; Example users.ini for KolibriOS OpenSSH (place at /hd1/1/users.ini).
 ; Do NOT put real production passwords in the repository.
-; When this file is present on the guest, built-in test accounts are ignored.
+; Accounts exist only if this file is present on the guest; without it all logins fail.
 ;
 ; [username]
 ; password=...

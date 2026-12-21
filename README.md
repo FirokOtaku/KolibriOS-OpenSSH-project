@@ -13,7 +13,7 @@
 ```
 
 - `sshd` 先读 `/hd1/1/users.ini`，没有时再读 `/sys/settings/ssh/users.ini`。两个都没有时，没有任何账号，密码登录和公钥登录都会失败。
-- 没有数据盘 `/hd1/1/` 时，安装程序会把文件装到 `/rd/1/`，但 `/rd/1/` 是内存盘，重启后会丢失，而且 `sshd` 不会读这个位置。正式使用请准备数据盘。
+- 没有数据盘 `/hd1/1/` 时，安装程序会把目标目录选为 `/rd/1/`。但实测 `/rd/1/`（内存盘）写入时报 `write failed status=8`（磁盘已满），`ssh`、`sshd` 等文件和 `users.ini` 都没有写进去，安装以 `install finished with errors` 结束；而且 `sshd` 本来也不读 `/rd/1/users.ini`。正式使用请准备数据盘 `/hd1/1/`。
 
 ### 安装时初始化
 
@@ -25,7 +25,7 @@ Initialize username and password now? (y/n)
 
 回答 `y` 后，按提示输入用户名和密码，安装程序会写入 `/hd1/1/users.ini`。输入的字符会显示在屏幕上。如果 `/hd1/1/users.ini` 已经存在，安装程序不会覆盖它，会提示已保留。安装结束时，无论是否初始化、是否只装客户端，都会打印 `users.ini` 的完整路径。
 
-用参数指定安装选项时（例如 `/hd1/1/ssh-install http://10.0.2.2:8088/ 2`）也会询问。
+用参数指定安装选项时（例如 `/hd1/1/ssh-install http://10.0.2.2:8088/ 2`）也会询问。从交互菜单选 `2` 或 `3` 时同样会询问。
 
 限制：
 
@@ -54,4 +54,47 @@ shell=/sys/shell
 
 示例文件见 `ports/kos-posix/data/users.ini.example`（其中密码是占位的 `CHANGE_ME`）。
 
-公钥登录使用 `/hd1/1/authorized_keys`，不依赖 `users.ini` 里的密码。
+公钥登录使用 `/hd1/1/authorized_keys`（OpenSSH 格式，一行一把公钥），不检查 `users.ini` 里的密码；但登录用户必须在 `users.ini` 中存在。`users.ini` 缺失时，即使用正确的私钥，公钥登录也会被拒绝（`Permission denied`）。修改 `users.ini` 或 `authorized_keys` 后要重启 `sshd`，否则正在运行的 `sshd` 可能仍按旧内容判断。
+
+## 安装与卸载
+
+KolibriOS 没有 bash 和 curl，所以在线安装做成了 guest 里的 MENUET02 程序 `ssh-install`，它通过 HTTP 从宿主机下载文件（默认 `http://10.0.2.2:8088/`）。
+
+```text
+/hd1/1/ssh-install                              显示菜单
+/hd1/1/ssh-install http://10.0.2.2:8088/ 3      用参数直接选
+```
+
+| 选项 | 内容 |
+|------|------|
+| `1` | 只装客户端：`ssh`、`ssh_config` |
+| `2` | 只装服务端：`sshd`、`startsshd`、`conshim`、`sshd_config`、`users.ini.example` |
+| `3` | 客户端和服务端 |
+| `0` | 退出 |
+
+- 安装程序**不会**下载 host key（`ssh_host_*`）。启动 `sshd` 前要自己把 host key 放到 `/hd1/1/`。
+- 已有的 `users.ini` 不会被覆盖。
+
+卸载：
+
+```text
+/hd1/1/ssh-uninstall          显示菜单
+/hd1/1/ssh-uninstall 2        只卸载服务端
+/hd1/1/ssh-uninstall 3 1      卸载客户端和服务端，并删除数据文件
+```
+
+第一个参数：`1` 客户端、`2` 服务端、`3` 二者。第二个参数非 0 时，额外删除 `users.ini`、`authorized_keys`、host key、日志等数据文件。`ssh-uninstall` 自身默认保留。
+
+## 使用
+
+- `sshd` 需要手动启动：Menu → Run，输入 `/hd1/1/startsshd`。它监听 guest 的 23 端口，本环境的 QEMU 把它转发到宿主机 `127.0.0.1:2223`。
+- 宿主机登录 guest：`ssh -p 2223 kos@127.0.0.1`。交互登录进入 KolibriOS 本机的 `/sys/shell`。
+- SFTP：`sftp -P 2223 kos@127.0.0.1`，可以列目录、上传和下载。
+
+## 已知限制
+
+- 远程命令不经过 shell。远程命令会被当作 KolibriOS 程序启动，所以 `ssh ... echo hi` 会失败（`exec failed: echo (status -5)`）；`true` 是特例，直接成功。
+- 交互会话里 `ver` 有正常输出；刚登录时 `pwd` 输出 `/chdir("/"): %s/`、`ls` 输出 `Error!`，执行 `cd /hd1/1` 之后 `pwd` 才输出 `/hd1/1/`（2026-12-21 实测）。
+- 密码以明文保存在 `users.ini`。
+- `sshd` 是单进程，一次只处理一个连接；某些异常断开可能让它卡住，需要复位 guest 后重新运行 `startsshd`。
+- 更多限制见部署文档第 6 节。

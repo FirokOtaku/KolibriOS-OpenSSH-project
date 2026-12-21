@@ -1,4 +1,4 @@
-# KolibriOS OpenSSH 部署说明（P3-1）
+# KolibriOS OpenSSH 部署说明
 
 适用于云电脑上的 QEMU 虚拟机 `/workspace/kolibrios-vm`（官方英文 LiveCD `0.7.7.0-9279`，网卡 **e1000**，user/SLIRP 网络）。
 不重做 ISO，不另建虚拟机。部署介质是挂在 IDE index 1 的 FAT16 数据盘，guest 中路径为 **`/hd1/1/`**。
@@ -11,8 +11,10 @@
 | `ports/kos-deploy/ssh_config` | ssh 客户端默认配置（`Host smoke` 指向宿主机 sshd） |
 | `ports/kos-deploy/startsshd.c` | 启动器：`sshd -f /hd1/1/sshd_config -E /hd1/1/sshdlog.txt -e` |
 | `ports/kos-deploy/network.ini` | QEMU user 网络静态地址 `10.0.2.15`，网关 `10.0.2.2` |
-| `scripts/build-kos-deploy-linux.sh` | 构建 `startsshd` 与 `conshim` |
+| `scripts/build-kos-deploy-linux.sh` | 构建 `startsshd`、`conshim`、`ssh-install`、`ssh-uninstall`，并同步到 HTTP 根目录 `/workspace/kolibrios-deploy/` |
 | `scripts/make-deploy-fat-linux.sh` | 生成部署数据盘 `tmp/261217_p3_deploy/openssh-deploy.img` |
+| `ssh-install` / `ssh-uninstall` | guest 内的在线安装 / 卸载程序，见第 7 节 |
+| `README.md`（仓库根目录） | `users.ini` 的完整路径、安装时初始化和修改方法 |
 
 ## 1. 算法集
 
@@ -31,7 +33,7 @@
 ## 2. 认证与 host key
 
 - **密码：** guest `/hd1/1/users.ini`（**必须**；缺失则无账号，密码登录失败，不再回退内建 kos/kolibri）。示例见仓库 `ports/kos-posix/data/users.ini.example`（`password=CHANGE_ME`）。真实测试密码只放在仓库外，例如 `/workspace/sshd-kos-test/guest-keys/users.ini`。
-- **公钥：** `PubkeyAuthentication yes`，`AuthorizedKeysFile /hd1/1/authorized_keys`，`StrictModes no`（KolibriOS 无 Unix 权限位）。
+- **公钥：** `PubkeyAuthentication yes`，`AuthorizedKeysFile /hd1/1/authorized_keys`，`StrictModes no`（KolibriOS 无 Unix 权限位）。公钥登录不检查 `users.ini` 里的密码，但用户必须在 `users.ini` 中存在；没有 `users.ini` 时，正确的私钥也会被拒绝。
 - **Root：** `PermitRootLogin no`。
 - **Host key：** 由 `scripts/make-deploy-fat-linux.sh` 在宿主机生成后放入部署盘；**私钥不入库**。安装程序 `ssh-install` 也不会下载 host 私钥。
 - **SFTP：** `Subsystem sftp internal-sftp`（无需单独的 `sftp-server` 可执行文件）。
@@ -69,7 +71,7 @@ guest 内（LiveCD 启动后 RAM 盘是干净的）：
    ssh -p 2223 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null kos@127.0.0.1
    ```
    密码或公钥均可（见 `sshd_config`）。交互登录进入本机 `/sys/shell`。
-   远程命令：`ssh -p 2223 ... kos@127.0.0.1 true`（exec 输出捕获仍有限制）。
+   远程命令：`ssh -p 2223 ... kos@127.0.0.1 true` 成功。远程命令不经过 shell，而是当作 KolibriOS 程序启动，所以 `echo` 这类命令会失败（见第 6 节）。
    SFTP：`sftp -P 2223 kos@127.0.0.1`（`internal-sftp`）。
    公钥文件放在 guest `/hd1/1/authorized_keys`；用户密码在 `/hd1/1/users.ini`。
 4. guest → 宿主机：Menu → Run，输入
@@ -110,10 +112,13 @@ guest 内（LiveCD 启动后 RAM 盘是干净的）：
   读取了 banner 再关闭的探测连接可以正常恢复。测试时不要用不读 banner 的 TCP 探测去连 2223。
 - 密码认证：只读 `/hd1/1/users.ini`（或 `/sys/settings/ssh/users.ini`）。**无文件则拒绝密码登录**（无硬编码回退）。空密码字段表示禁用该账号。连续失败 `MaxAuthTries`（默认 3）次会被断开。
 - 远程 `exec`：`true` 为兼容特例直接成功；`echo` 等按 Kolibri 程序路径 `_ksys_exec`，无独立 echo 可执行文件时会 `exec failed: echo (status -5)`，属预期而非回归。交互登录仍进本机 `/sys/shell`。
-- 公钥认证：`PubkeyAuthentication yes`，公钥文件 `/hd1/1/authorized_keys`（OpenSSH 格式，一行一把钥匙）。KolibriOS 无文件权限位，`StrictModes no`。
+- 交互 shell 命令（2026-12-21 复测）：能看到 KolibriOS 横幅，`ver` 输出 `Shell v0.8.4`；刚登录时 `pwd` 输出 `/chdir("/"): %s/`，`ls` 输出 `Error!`；执行 `cd /hd1/1` 后 `pwd` 输出 `/hd1/1/`。12 月 17 日验收时 `pwd` 输出的是 `/RD/1/`。
+- 公钥认证：`PubkeyAuthentication yes`，公钥文件 `/hd1/1/authorized_keys`（OpenSSH 格式，一行一把钥匙）。KolibriOS 无文件权限位，`StrictModes no`。用户必须在 `users.ini` 中存在。修改 `users.ini` 后需重启 `sshd`；如果在 `sshd` 运行期间删掉 `users.ini`，已加载过的用户仍可能通过公钥登录。
+- 安装到 `/rd/1/`：没有 `/hd1/1/` 时 `ssh-install` 选择 `/rd/1/`，但实测写入报 `write failed status=8`（磁盘已满），文件没有写入，安装以 `install finished with errors` 结束。请使用数据盘 `/hd1/1/`。
+- 安装程序读不到输入：代码在 `fgets(stdin)` 返回失败时不创建 `users.ini` 并提示手动创建。guest 控制台的输入会一直等待，远程启动安装程序也不会给它的控制台送入 EOF，因此这个分支在 guest 中没有触发过。
 - 客户端没有 DNS，目标主机写 IPv4 地址。
 - 交互 shell 同一时刻只支持一路 `/sys/shell` 会话；第二路交互会收到提示，远程命令执行不受影响。
-- SFTP 已启用（`Subsystem sftp internal-sftp`）。已验证 `ls /`、`ls /hd1/1`、put/get 内容一致（2026-12-21）。
+- SFTP 已启用（`Subsystem sftp internal-sftp`）。已验证 `ls /`、`ls /hd1/1`、put/get 内容一致（2026-12-21）。列表中部分文件名显示为大写，这是 FAT 文件系统的表现。
 - scp 未单独验收（未编/未部署独立 `scp` 客户端到 guest）。
 
 ## 7. 在线安装与卸载
@@ -146,7 +151,8 @@ KolibriOS **没有** bash，也 **没有** curl，不能原样使用 `curl … |
 
 ### 7.1 guest 验证摘录（2026-12-21）
 
-- 安装：参数 `1`/`2`/`3`；交互菜单可选后 `0` quit（`tmp/261221_gap_verify/install-menu-view.png`）。
+- 安装：参数 `1`/`2`/`3`；交互菜单可选后 `0` quit（`tmp/261221_gap_verify/install-menu-view.png`）。从交互菜单选 `2` 或 `3` 后，下载全部显示 `OK`，并完成用户名密码初始化，显示 `Install done`；新建账号密码登录 `true` 成功（`tmp/261221 P4-6 补测与整理/opt2-created.png`、`opt3-created.png`）。含 `]` 的用户名 `a]` 被拒绝并重新询问（`opt2-bracket-rejected.png`）。
+- 没有 `/hd1/1/` 时从 `/tmp0/1/ssh-install` 运行：`dest: /rd/1/`，但所有写入 `status=8`（`rd-install-opt2.png`、`rd-install-init.png`）。
 - 卸载：`ssh-uninstall 1`（仅客户端）、`2`（仅服务端）、`3 1`（二者+清数据）。清数据后 FAT 上 users.ini/authorized_keys/host key/ssh/sshd 均消失（`fat-after-wipe.txt`）；已恢复。
 - 无 users.ini：`kos`/`kolibri` → Permission denied；有文件 → Authenticated using password。
 - SFTP：`ls /hd1/1` 列出文件；put/get 字节一致。

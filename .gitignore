@@ -27,3 +27,7 @@ third_party/libressl/*
 # patches / ports 占位目录
 !patches/.gitkeep
 !scripts/.gitkeep
+
+# 构建产物（scripts/build-openssh-linux.sh、scripts/rebuild-sshd-linux.sh 生成）
+/deploy/
+/ssh.pe-wrapped

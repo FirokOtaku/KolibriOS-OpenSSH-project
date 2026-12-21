@@ -1,6 +1,6 @@
 # Plan：将 OpenSSH 移植到 KolibriOS
 
-**状态总览：** P0-1～P0-3、P1-1、P1-2、**P1-3** 已完成修改。guest 内 LibreSSL 版 MENUET02 `ssh` 已用公钥认证连到宿主机测试 SSH 服务，并执行远程命令 `true`（客户端 Exit status 0，服务端 `session command='true'`）。远端输出 `KOS_SMOKE_SSH_OK` 尚未落到 guest 的 `ssh-stdout.txt`（文件为 0 字节）。P2-1 已完成修改：guest 内 MENUET02 sshd 监听 0.0.0.0:23，宿主机标准 ssh 客户端经 2223 连入，收到 SSH-2.0-OpenSSH_9.9，并用固定密码表完成用户 kos 的密码认证（客户端 Authenticated using "password"，服务端 Kolibri password check ok for user kos）。认证后的会话通道已建立，随后读连接报 No buffer space available，远程命令未执行；会话与本机命令行留给 P2-2。**P2-2 已完成修改**（见进度表与 P2-2 节）。 **P3-1 已完成修改**：算法集、默认配置、host key、部署脚本与 `docs/deploy-kolibrios-openssh.md`；干净部署下的密码失败/banner 超时已定位并修复（见 P3-1 节）。 **P3-2 已完成修改**：验收清单用例 1–4 全部通过，可选用例 5 两路并发 exec 成功、交互占用期间第二路 exec 等待 banner 超时但不崩溃。Plan 原 P0–P3 条目均为已完成修改。**P4-1～P4-5 已完成修改**（2026-12-21）：在线安装/卸载 MENUET02 程序、`users.ini` 密码文件、guest sshd 公钥认证、`internal-sftp` 子系统。见进度表与 P4 节。  
+**状态总览：** P0-1～P0-3、P1-1、P1-2、**P1-3** 已完成修改。guest 内 LibreSSL 版 MENUET02 `ssh` 已用公钥认证连到宿主机测试 SSH 服务，并执行远程命令 `true`（客户端 Exit status 0，服务端 `session command='true'`）。远端输出 `KOS_SMOKE_SSH_OK` 尚未落到 guest 的 `ssh-stdout.txt`（文件为 0 字节）。P2-1 已完成修改：guest 内 MENUET02 sshd 监听 0.0.0.0:23，宿主机标准 ssh 客户端经 2223 连入，收到 SSH-2.0-OpenSSH_9.9，并用固定密码表完成用户 kos 的密码认证（客户端 Authenticated using "password"，服务端 Kolibri password check ok for user kos）。认证后的会话通道已建立，随后读连接报 No buffer space available，远程命令未执行；会话与本机命令行留给 P2-2。**P2-2 已完成修改**（见进度表与 P2-2 节）。 **P3-1 已完成修改**：算法集、默认配置、host key、部署脚本与 `docs/deploy-kolibrios-openssh.md`；干净部署下的密码失败/banner 超时已定位并修复（见 P3-1 节）。 **P3-2 已完成修改**：验收清单用例 1–4 全部通过，可选用例 5 两路并发 exec 成功、交互占用期间第二路 exec 等待 banner 超时但不崩溃。Plan 原 P0–P3 条目均为已完成修改。**P4-1～P4-5 已完成修改**（2026-12-21）：在线安装/卸载 MENUET02 程序、`users.ini` 密码文件、guest sshd 公钥认证、`internal-sftp` 子系统。见进度表与 P4 节。 **P4-6 已完成修改**（2026-12-21）：`ssh-install` 安装服务端时询问并手动输入初始用户名密码，结束时打印 `users.ini` 完整路径，新增根目录 `README.md`。补测结果：交互菜单选 2/3 后初始化通过；含 `]` 的用户名被拒绝；无 `/hd1/1/` 时目标选为 `/rd/1/`，但内存盘写入报 status=8（磁盘已满），安装失败；stdin 读不到输入的分支在 guest 中无法触发。见 P4-6 节。
 **目标：** 在 KolibriOS 上运行可用的 OpenSSH **客户端**与 **服务端**（`ssh` / `sshd`），并在本机 VirtualBox 虚拟机中完成联通验证。  
 **工作区：** `I:\projects\kolibri-os-openssh-project`（已 `git init` + shallow submodule）  
 **测试 VM：** `I:\vms\KolibriOS`（VirtualBox 名 `KolibriOS`，NAT + Am79C973）
@@ -26,6 +26,7 @@
 | P4-3 | 鉴权 | guest sshd 公钥登录 | 已完成修改 | `PubkeyAuthentication yes`，`AuthorizedKeysFile /hd1/1/authorized_keys`，`StrictModes no`。正确 ED25519 密钥 Authenticated using "publickey"；错误密钥 Permission denied。去掉 sshd-session 里强制关闭公钥的旧逻辑。 |
 | P4-4 | 会话 | SFTP（internal-sftp） | 已完成修改 | 修复子目录列表：目录 syscall 补尾 `/`、chdir/getcwd 改走 _ksys_*；sftp-server 在 lstat 失败时仍返回 dirent。guest：`ls /hd1/1` 列出文件；put/get 内容一致。证据 tmp/261221_gap_verify/sftp2.txt。 |
 | P4-5 | 卸载 | 卸载程序与可选清数据 | 已完成修改 | 已测 `ssh-uninstall 2`（仅服务端）与 `3 1`（二者+清数据）。清数据后 FAT 仅余 install/uninstall 等；已从备份恢复并公钥登录成功。证据 fat-after-wipe.txt、uninstall-*-view.png。 |
+| P4-6 | 安装 | 安装程序初始化用户名密码 | 已完成修改 | 安装服务端（2）或二者（3）且 users.ini 不存在时询问是否初始化，手动输入用户名密码后写入；已有文件不覆盖；结束时打印 users.ini 完整路径；新增 README.md。补测：交互菜单 2/3 后初始化通过，含 `]` 用户名被拒绝；`/rd/1/` 写入 status=8 失败；stdin 无输入分支未触发。 |
 
 
 ---
@@ -438,7 +439,15 @@ guest sshd 日志：`sshdlog-final.txt`（两次 MaxAuthTries 后均有 `recover
 
 **guest 验证：** 新 `ssh-install` 经 guest `httpget` 下载到 `/tmp0/1/` 后运行。已有 users.ini 时参数 `2` 输出 `keep existing /hd1/1/users.ini`，文件哈希不变；移走 users.ini 后参数 `2` 询问，输入 `y`、用户名、密码后生成文件内容正确，空密码被拒；用新账号密码登录 `Authenticated using "password"`；回答 `n` 时不创建并打印路径；参数 `1` 只装客户端也打印路径。测试前备份 guest `users.ini`，测后恢复，哈希与备份一致，原账号密码登录成功，公钥登录成功。证据：`tmp/261221 安装初始化用户名密码/`。
 
-**未验证：** 交互菜单选 2/3 后的初始化（与参数模式走同一代码）；stdin 不可用分支；安装到 `/rd/1/` 的情况；含 `]` 的用户名（宿主机 sendkeys 未能输入 `]`）。
+**补测（2026-12-21，证据 `tmp/261221 P4-6 补测与整理/`）：**
+
+- 交互菜单选 2 后初始化：通过。下载全部 `OK`，输入 `y`、用户名、密码后 `Created /hd1/1/users.ini`、`Install done`，新账号密码登录 `true` 成功（`opt2-created.png`、`login-opt2.log`）。
+- 交互菜单选 3 后初始化：通过。客户端和服务端文件下载 `OK`，创建 `users.ini`，`Install done`，新账号密码登录成功（`opt3-created.png`、`login-opt3.log`）。
+- 含 `]` 的用户名：通过。输入 `a]` 后提示 `invalid: username must not contain '[' or ']`，并重新询问（`opt2-bracket-rejected.png`）。
+- 安装到 `/rd/1/`：目标目录选择正确（`dest: /rd/1/`），结束时打印的路径是 `/rd/1/users.ini`；但每个文件写入都报 `write failed status=8`（KolibriOS 文件系统错误 8：磁盘已满），`users.ini` 也写入失败，结果为 `install finished with errors`。即 /rd/1/ 回退目前不可用（`rd-install-opt2.png`、`rd-install-init.png`）。
+- stdin 读不到输入：未验证。通过 SSH 远程启动 `ssh-install ... 2` 时，程序在自己的 guest 控制台等待输入；在该控制台按 Ctrl-D 也不会结束输入（`eof-remote.png`、`eof-ctrld.png`）。guest 控制台输入由 `con_gets` 阻塞读取，没有找到能让 `fgets` 返回 EOF 的办法。
+- 没有 `users.ini` 时的公钥登录：删除 `users.ini` 并重新启动 `sshd` 后，用正确私钥登录 `kos` 和另一测试账号都被拒绝（`Permission denied (publickey,password)`，服务端日志 `Invalid user`）（`pk-no-usersini-fresh-*.log`）。
+- 交互登录：能看到 KolibriOS 横幅，`ver` 输出 `Shell v0.8.4`；刚登录时 `pwd` 输出 `/chdir("/"): %s/`，`ls` 输出 `Error!`；`cd /hd1/1` 之后 `pwd` 输出 `/hd1/1/`（`interactive-restored2.bin`）。
 
 ## 风险与缓解
 

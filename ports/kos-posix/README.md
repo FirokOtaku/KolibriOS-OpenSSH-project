@@ -20,7 +20,7 @@ See `data/users.ini.example` and `include/kos_posix/paths.h`.
 | Sockets | `socket`, `bind`, `listen`, `accept`, `connect`, `send`, `recv`, `close`, `setsockopt`, `getsockopt` |
 | Poll | `select`, `poll`, `fcntl` (`O_NONBLOCK`) |
 | Entropy | `kos_entropy_bytes` |
-| Users | `getpwnam`, `getpwuid`, `getuid`, `kos_passwd_check` (built-in `kos`/`root`) |
+| Users | `getpwnam`, `getpwuid`, `getuid`, `kos_passwd_check` (accounts from `/hd1/1/users.ini`, fallback `/sys/settings/ssh/users.ini`; no built-in accounts) |
 | Process | `getpid`, `fork` → `ENOSYS`, `kos_process_spawn_worker` (reserved) |
 | PTY | `openpty` / `closepty` (logical handles only) |
 
@@ -40,4 +40,4 @@ Zlib smoke (P1-2): `scripts/build-deps-smoke.ps1` → `ports/kos-posix/examples/
 - No real `fork` or kernel PTY; sshd must use threads/tasks (P2-1) and console/pipe backend (P2-2).
 - `select` only understands Kolibri socket fds; uses `KSYS_EVM_STACK` + non-blocking `recv(MSG_PEEK)`.
 - `SO_REUSEADDR` and many socket options are still kernel-noops.
-- Passwords are plaintext in the built-in table (dev only).
+- Passwords are stored in plaintext in `users.ini`. If no `users.ini` exists, there are no accounts and both password and public-key logins fail.
