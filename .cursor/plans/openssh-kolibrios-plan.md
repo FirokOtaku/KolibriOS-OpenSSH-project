@@ -424,6 +424,22 @@ guest sshd 日志：`sshdlog-final.txt`（两次 MaxAuthTries 后均有 `recover
 - 已无内建密码回退；无 users.ini 则无账号。开发测试把 users.ini 放仓库外再拷到 guest。
 
 
+## P4-6：安装程序初始化用户名密码（2026-12-21）
+
+**需求：** 安装程序询问是否初始化用户名密码；能手动输入就让用户输入；无论哪种方式都告知 `users.ini` 完整路径，并写入 readme.md。
+
+**落地（已完成修改）：**
+
+- guest 控制台 `fgets(stdin)` 可读（菜单选择此前已验证），因此采用**手动输入**，未使用随机用户名密码。
+- `ports/kos-deploy/ssh-install.c`：安装服务端（2）或二者（3）且 `<安装目录>/users.ini` 不存在时，询问 `Initialize username and password now? (y/n)`；回答 `y` 后依次输入用户名、密码，写入 `<安装目录>/users.ini`。已有文件不覆盖并提示保留。空密码拒绝；用户名拒绝 `[`、`]`、以 `;`/`#` 开头、首尾空格、超长；密码拒绝首尾空格、超长。
+- 参数模式同样询问；若 stdin 读不到输入，不生成账号，提示手动创建并打印路径。
+- 安装结束始终打印 `users.ini` 完整路径（实际选用的目录）及状态：已创建/已存在/不存在、只装客户端说明未创建账号。
+- 新增根目录 `README.md`，写明完整路径 `/hd1/1/users.ini` 和编辑方法；`docs/deploy-kolibrios-openssh.md` 第 7 节同步并指向 README。
+
+**guest 验证：** 新 `ssh-install` 经 guest `httpget` 下载到 `/tmp0/1/` 后运行。已有 users.ini 时参数 `2` 输出 `keep existing /hd1/1/users.ini`，文件哈希不变；移走 users.ini 后参数 `2` 询问，输入 `y`、用户名、密码后生成文件内容正确，空密码被拒；用新账号密码登录 `Authenticated using "password"`；回答 `n` 时不创建并打印路径；参数 `1` 只装客户端也打印路径。测试前备份 guest `users.ini`，测后恢复，哈希与备份一致，原账号密码登录成功，公钥登录成功。证据：`tmp/261221 安装初始化用户名密码/`。
+
+**未验证：** 交互菜单选 2/3 后的初始化（与参数模式走同一代码）；stdin 不可用分支；安装到 `/rd/1/` 的情况；含 `]` 的用户名（宿主机 sendkeys 未能输入 `]`）。
+
 ## 风险与缓解
 
 | 风险 | 等级 | 缓解 |

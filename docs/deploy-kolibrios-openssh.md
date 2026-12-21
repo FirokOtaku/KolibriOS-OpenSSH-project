@@ -132,6 +132,8 @@ KolibriOS **没有** bash，也 **没有** curl，不能原样使用 `curl … |
 
 菜单/第三参数：`1` 仅客户端（`ssh`、`ssh_config`），`2` 仅服务端（`sshd`、`startsshd`、`conshim`、`sshd_config`、`users.ini.example`），`3` 二者。**不会**下载 host 私钥；请自行把 `ssh_host_*` 拷到安装目录。若已有 `users.ini`，安装程序不会覆盖它。
 
+**用户名密码文件的完整路径：`/hd1/1/users.ini`**（详见仓库根目录 [`README.md`](../README.md)）。安装服务端或二者时，若该文件不存在，`ssh-install` 会询问是否初始化用户名密码；回答 `y` 后输入用户名和密码，写入 `/hd1/1/users.ini`。已有文件不会被覆盖。安装结束时总会打印这个完整路径，包括只装客户端、选择不初始化和已有文件被保留的情况。以后修改账号就编辑 `/hd1/1/users.ini`。
+
 卸载：
 
 ```text
