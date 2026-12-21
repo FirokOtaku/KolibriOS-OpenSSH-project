@@ -1,18 +1,27 @@
-; Example credentials table for deployment (ftpd-style).
-; Built-in C table in kos_passwd.c mirrors these test accounts until ini loader lands (P2-1).
+; Example users.ini for KolibriOS OpenSSH (place at /hd1/1/users.ini).
+; Do NOT put real production passwords in the repository.
+; When this file is present on the guest, built-in test accounts are ignored.
 ;
-; name=password:uid:gid:home:shell
+; [username]
+; password=...
+; uid=1000
+; gid=1000
+; home=/hd1/1
+; shell=/sys/shell
+;
+; Empty password= disables the account.
 
 [kos]
-password=kolibri
+password=CHANGE_ME
 uid=1000
 gid=1000
-home=/home/kos
-shell=/sys/cmd
+home=/hd1/1
+shell=/sys/shell
 
+; root is listed for completeness; sshd_config has PermitRootLogin no.
 [root]
-password=root
+password=
 uid=0
 gid=0
-home=/root
-shell=/sys/cmd
+home=/hd1/1
+shell=/sys/shell

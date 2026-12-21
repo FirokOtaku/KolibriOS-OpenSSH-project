@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <pwd.h>
 
 #include <sys/ksys.h>
 #include <sys/wait.h>
@@ -22,6 +23,22 @@
 #include <kos_posix/shellbridge.h>
 
 #define KOS_SESSION_MAX 8
+
+static kos_sftp_runner_fn kos_sftp_runner;
+static struct passwd *kos_sftp_pw;
+
+void
+kos_session_register_sftp(kos_sftp_runner_fn fn)
+{
+	kos_sftp_runner = fn;
+}
+
+void
+kos_session_set_sftp_pw(struct passwd *pw)
+{
+	kos_sftp_pw = pw;
+}
+
 #define KOS_WORKER_STACK 65536
 
 struct kos_child {
@@ -160,14 +177,40 @@ interactive_loop(struct kos_worker_arg *a)
 	kos_shellbridge_interactive(a->cin_r, a->cout_w, a->cerr_w, shell);
 }
 
+static int
+cmd_is_internal_sftp(const char *command)
+{
+	const char *p;
+	if (!command)
+		return 0;
+	p = command;
+	while (*p && isspace((unsigned char)*p))
+		p++;
+	if (strncmp(p, "internal-sftp", 13) != 0)
+		return 0;
+	return (p[13] == '\0' || p[13] == ' ' || p[13] == '\t');
+}
+
 static void
 run_command(struct kos_worker_arg *a)
 {
 	char buf[512];
 	char *path, *args;
+	int code;
 
 	if (cmd_is_true(a->command))
 		return;
+
+	if (cmd_is_internal_sftp(a->command)) {
+		if (!kos_sftp_runner) {
+			out_write(a->cerr_w, "internal-sftp not registered\r\n");
+			return;
+		}
+		code = kos_sftp_runner(a->cin_r, a->cout_w, a->cerr_w,
+		    a->command, kos_sftp_pw);
+		(void)code;
+		return;
+	}
 
 	strncpy(buf, a->command, sizeof(buf) - 1);
 	buf[sizeof(buf) - 1] = '\0';

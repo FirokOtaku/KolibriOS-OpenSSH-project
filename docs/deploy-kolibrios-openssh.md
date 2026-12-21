@@ -30,10 +30,11 @@
 
 ## 2. 认证与 host key
 
-- sshd 认证为首版**固定密码表**（编译在 `ports/kos-posix/src/kos_passwd.c`）：用户 `kos`，开发用密码见该文件。仅供测试，不能暴露到不可信网络。
-- 服务端不开公钥登录（`PubkeyAuthentication no`）。guest 客户端访问宿主机时用公钥。
-- host key：`/hd1/1/ssh_host_ed25519_key`、`/hd1/1/ssh_host_rsa_key`，由 `make-deploy-fat-linux.sh` 在宿主机用 `ssh-keygen` 生成，保存在仓库外 `/workspace/sshd-kos-test/guest-keys/`。**私钥不入库**，部署镜像也不入库。
-- KolibriOS 没有 `ssh-keygen` 移植版，所以不在 guest 内生成 host key。
+- **密码：** guest `/hd1/1/users.ini`（有则生效并禁用内建测试账号）。示例见仓库 `ports/kos-posix/data/users.ini.example`（`password=CHANGE_ME`）。真实测试密码只放在仓库外，例如 `/workspace/sshd-kos-test/guest-keys/users.ini`。
+- **公钥：** `PubkeyAuthentication yes`，`AuthorizedKeysFile /hd1/1/authorized_keys`，`StrictModes no`（KolibriOS 无 Unix 权限位）。
+- **Root：** `PermitRootLogin no`。
+- **Host key：** 由 `scripts/make-deploy-fat-linux.sh` 在宿主机生成后放入部署盘；**私钥不入库**。安装程序 `ssh-install` 也不会下载 host 私钥。
+- **SFTP：** `Subsystem sftp internal-sftp`（无需单独的 `sftp-server` 可执行文件）。
 
 ## 3. 部署步骤（干净启动的 VM，目标 30 分钟内完成双向测试）
 
@@ -67,8 +68,10 @@ guest 内（LiveCD 启动后 RAM 盘是干净的）：
    ```bash
    ssh -p 2223 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null kos@127.0.0.1
    ```
-   输入 `kos` 的密码后进入 KolibriOS 本机 `/sys/shell`（横幅 `KolibriOS v0.7.7.0+...`、`Type 'help' for help`）。
-   远程命令：`ssh -p 2223 ... kos@127.0.0.1 true`。
+   密码或公钥均可（见 `sshd_config`）。交互登录进入本机 `/sys/shell`。
+   远程命令：`ssh -p 2223 ... kos@127.0.0.1 true`（exec 输出捕获仍有限制）。
+   SFTP：`sftp -P 2223 kos@127.0.0.1`（`internal-sftp`）。
+   公钥文件放在 guest `/hd1/1/authorized_keys`；用户密码在 `/hd1/1/users.ini`。
 4. guest → 宿主机：Menu → Run，输入
    ```text
    /hd1/1/ssh -F /hd1/1/ssh_config -E /hd1/1/sshlog.txt smoke echo KOS_GUEST_TO_HOST
@@ -92,7 +95,7 @@ guest 内（LiveCD 启动后 RAM 盘是干净的）：
 
 ## 6. 已知限制
 
-- 无 privsep、无 Unix 用户体系；密码表为明文开发配置。
+- 无 privsep、无完整 Unix 用户/权限体系。发布用密码放在 guest 的 `/hd1/1/users.ini`（INI；有该文件则忽略程序内建测试账号）。仓库只含 `users.ini.example`（`CHANGE_ME`）。
 - 移植层 socket 槽按内核 socket 号索引，只有 64 个，且观察到内核 socket 号不复用；同一 sshd 进程处理几十次连接后可能无法再 `bind`/识别新 socket。出现 `bind port 23: Invalid argument` 时复位 guest 并重新启动 sshd。
 - guest 客户端的远端 stdout 落到 `/hd1/1/ssh-stdout.txt`，不显示在 Kolibri 控制台；`dup`/`dup2` 仍是桩。
   P3-1 修复：`kos_select.c` 原先对普通文件不报 POLLOUT，导致远端输出一直不写入 sink、客户端不退出；现普通文件视为可写。
@@ -105,7 +108,44 @@ guest 内（LiveCD 启动后 RAM 盘是干净的）：
 - LoginGraceTime 依赖的 `setitimer`/SIGALRM 在移植层是空实现，所以连上后一直不发客户端 banner 的连接（例如只做 TCP 探测）会一直占住 sshd，直到对端关闭。
   已观察到：这类连接如果在**没有读取**服务端 banner 的情况下关闭，Kolibri TCP 栈上阻塞的 `recv` 不会返回，sshd 会一直卡住，需要复位 guest 并重新 Run `/hd1/1/startsshd`。
   读取了 banner 再关闭的探测连接可以正常恢复。测试时不要用不读 banner 的 TCP 探测去连 2223。
-- 密码认证：用户 `kos` 的开发用密码见 `ports/kos-posix/src/kos_passwd.c`。客户端不带密码（例如交互式 `ssh` 在无终端时发送空密码）连续失败 `MaxAuthTries`（默认配置为 3）次会被断开，这是正常拒绝，不是服务故障。
+- 密码认证：优先读 `/hd1/1/users.ini`。无该文件时回退到 `kos_passwd.c` 内建测试表（仅开发）。空密码或连续失败 `MaxAuthTries`（默认 3）次会被断开。
+- 公钥认证：`PubkeyAuthentication yes`，公钥文件 `/hd1/1/authorized_keys`（OpenSSH 格式，一行一把钥匙）。KolibriOS 无文件权限位，`StrictModes no`。
 - 客户端没有 DNS，目标主机写 IPv4 地址。
 - 交互 shell 同一时刻只支持一路 `/sys/shell` 会话；第二路交互会收到提示，远程命令执行不受影响。
-- scp/sftp 未启用。
+- SFTP 已启用（`Subsystem sftp internal-sftp`）。可用标准 sftp 客户端经 2223 连接；已验证根设备列表与 `get /hd1/1/users.ini`。`ls` 对部分子路径可能空列表，优先用绝对路径。
+- scp 未单独验收（未编/未部署独立 `scp` 客户端到 guest）。
+
+## 7. 在线安装与卸载
+
+KolibriOS **没有** bash，也 **没有** curl，不能原样使用 `curl … | bash`。等价做法是：
+
+1. 宿主机用 nginx（本环境 `/workspace/nginx-kos`，端口 **8088**，根目录 `/workspace/kolibrios-deploy`）提供 MENUET02 二进制与配置；
+2. guest 先设法得到很小的 `ssh-install`（数据盘预置、LiveCD 外的 FAT、或系统自带 `httpget` 拉一次）；
+3. 在 guest 里 Run：
+
+```text
+/hd1/1/ssh-install
+/hd1/1/ssh-install http://10.0.2.2:8088/
+/hd1/1/ssh-install http://10.0.2.2:8088/ 3
+```
+
+菜单/第三参数：`1` 仅客户端（`ssh`、`ssh_config`），`2` 仅服务端（`sshd`、`startsshd`、`conshim`、`sshd_config`、`users.ini.example`），`3` 二者。**不会**下载 host 私钥；请自行把 `ssh_host_*` 拷到安装目录。若已有 `users.ini`，安装程序不会覆盖它。
+
+卸载：
+
+```text
+/hd1/1/ssh-uninstall
+/hd1/1/ssh-uninstall 1
+/hd1/1/ssh-uninstall 3 1
+```
+
+第一参数：`1` 客户端、`2` 服务端、`3` 二者。第二参数非 0 时额外删除 `users.ini`、`authorized_keys`、host key、日志等数据文件。`ssh-uninstall` 自身默认保留。
+
+### 7.1 guest 验证摘录（2026-12-21）
+
+- `ssh-uninstall 1`：控制台显示删除 `/hd1/1/ssh`、`ssh_config`、`id_kos`；`startsshd`/`sshd` 仍在任务栏。
+- `ssh-install http://10.0.2.2:8088/ 1`：`OK 2330532 bytes` + `OK 1047 bytes`，`Install done`。
+- 密码：`Authenticated … using "password"`（`tmp/261221_auth_sftp_verify/passwd2.log`）。
+- 公钥：正确钥 `Authenticated … using "publickey"`；错误钥 `Permission denied (publickey,password)`。
+- SFTP：`ls` → `cd2 fd hd0 hd1 rd tmp0`；`get /hd1/1/users.ini` 成功。
+

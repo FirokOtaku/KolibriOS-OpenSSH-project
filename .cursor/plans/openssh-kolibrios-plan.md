@@ -1,6 +1,6 @@
 # Plan：将 OpenSSH 移植到 KolibriOS
 
-**状态总览：** P0-1～P0-3、P1-1、P1-2、**P1-3** 已完成修改。guest 内 LibreSSL 版 MENUET02 `ssh` 已用公钥认证连到宿主机测试 SSH 服务，并执行远程命令 `true`（客户端 Exit status 0，服务端 `session command='true'`）。远端输出 `KOS_SMOKE_SSH_OK` 尚未落到 guest 的 `ssh-stdout.txt`（文件为 0 字节）。P2-1 已完成修改：guest 内 MENUET02 sshd 监听 0.0.0.0:23，宿主机标准 ssh 客户端经 2223 连入，收到 SSH-2.0-OpenSSH_9.9，并用固定密码表完成用户 kos 的密码认证（客户端 Authenticated using "password"，服务端 Kolibri password check ok for user kos）。认证后的会话通道已建立，随后读连接报 No buffer space available，远程命令未执行；会话与本机命令行留给 P2-2。**P2-2 已完成修改**（见进度表与 P2-2 节）。 **P3-1 已完成修改**：算法集、默认配置、host key、部署脚本与 `docs/deploy-kolibrios-openssh.md`；干净部署下的密码失败/banner 超时已定位并修复（见 P3-1 节）。 **P3-2 已完成修改**：验收清单用例 1–4 全部通过，可选用例 5 两路并发 exec 成功、交互占用期间第二路 exec 等待 banner 超时但不崩溃。Plan 全部条目均为已完成修改。  
+**状态总览：** P0-1～P0-3、P1-1、P1-2、**P1-3** 已完成修改。guest 内 LibreSSL 版 MENUET02 `ssh` 已用公钥认证连到宿主机测试 SSH 服务，并执行远程命令 `true`（客户端 Exit status 0，服务端 `session command='true'`）。远端输出 `KOS_SMOKE_SSH_OK` 尚未落到 guest 的 `ssh-stdout.txt`（文件为 0 字节）。P2-1 已完成修改：guest 内 MENUET02 sshd 监听 0.0.0.0:23，宿主机标准 ssh 客户端经 2223 连入，收到 SSH-2.0-OpenSSH_9.9，并用固定密码表完成用户 kos 的密码认证（客户端 Authenticated using "password"，服务端 Kolibri password check ok for user kos）。认证后的会话通道已建立，随后读连接报 No buffer space available，远程命令未执行；会话与本机命令行留给 P2-2。**P2-2 已完成修改**（见进度表与 P2-2 节）。 **P3-1 已完成修改**：算法集、默认配置、host key、部署脚本与 `docs/deploy-kolibrios-openssh.md`；干净部署下的密码失败/banner 超时已定位并修复（见 P3-1 节）。 **P3-2 已完成修改**：验收清单用例 1–4 全部通过，可选用例 5 两路并发 exec 成功、交互占用期间第二路 exec 等待 banner 超时但不崩溃。Plan 原 P0–P3 条目均为已完成修改。**P4-1～P4-5 已完成修改**（2026-12-21）：在线安装/卸载 MENUET02 程序、`users.ini` 密码文件、guest sshd 公钥认证、`internal-sftp` 子系统。见进度表与 P4 节。  
 **目标：** 在 KolibriOS 上运行可用的 OpenSSH **客户端**与 **服务端**（`ssh` / `sshd`），并在本机 VirtualBox 虚拟机中完成联通验证。  
 **工作区：** `I:\projects\kolibri-os-openssh-project`（已 `git init` + shallow submodule）  
 **测试 VM：** `I:\vms\KolibriOS`（VirtualBox 名 `KolibriOS`，NAT + Am79C973）
@@ -21,6 +21,12 @@
 | P2-2 | 会话 | 伪终端 / shell / 基本通道（exec、可选 scp/sftp） | 已完成修改 | 交互会话已接到本机 `/sys/shell`（Shell 0.8.4）：sshd 安装 `ports/kos-console-shim` 的 console.obj shim，创建共享内存 KOSSSHCON，启动 `/sys/shell`，shim 把该 shell 的控制台输入输出接到共享环。客户端看到 `/sys/settings/.shell` 横幅、`ver` 输出 `Shell v0.8.4`、`pwd` 输出 `/RD/1/`、`ls` 列出 RAM 盘并带颜色码。`exit` 或客户端断开后可再次登录交互 shell，remote exec `true` 仍为 Exit 0。此前「托管 Shell 0.8.4 命令集」（kos_nativeshell）不算本条验收。证据 tmp/261217 P2-2 本机shell对接/resume/inter-w1.txt、inter-w2.txt。 |
 | P3-1 | 加固与裁剪 | 算法集、配置文件、host key、文档与镜像集成 | 已完成修改 | 算法集收敛到 curve25519/group14-sha256、ed25519/rsa-sha2、chacha20-poly1305/aes-ctr、hmac-sha2（etm）；`ports/kos-deploy/` 默认 sshd_config/ssh_config/network.ini 与 startsshd；host key 由 `scripts/make-deploy-fat-linux.sh` 在宿主机生成并放入 FAT 部署盘（私钥不入库）；默认手动 Run `/hd1/1/startsshd`；部署文档含与官方 asm SSH 的并存说明。修复干净部署下 MaxAuthTries 断开后 sshd 崩溃导致的 banner 超时。干净 VM 按文档约 5 分钟完成部署与双向测试。 |
 | P3-2 | 验收 | VM 双向联通测试清单全部通过 | 已完成修改 | 干净部署盘上：用例 1 guest→宿主机公钥登录，`/hd1/1/ssh-stdout.txt` 为 `KOS_P32_CASE1_GUEST_TO_HOST`；用例 2 宿主机→guest 密码认证，exec `true` Exit 0，交互会话进入本机 `/sys/shell`（`Shell v0.8.4`、`pwd` 为 `/RD/1/`）；用例 3 错误密码/错误密钥/不存在用户/连续失败触发 MaxAuthTries 均被拒绝，之后正确密码仍可登录；用例 4 客户端断开及 exit 后均可再次登录交互 shell；用例 5 两路并发 exec 均 Exit 0，交互占用时第二路 exec banner 超时但服务不崩溃。证据 `tmp/261217 P3 恢复推进/acceptance-final/`。 |
+| P4-1 | 安装 | 在线安装（类 curl\|bash） | 已完成修改 | KolibriOS 无 bash/curl；交付 MENUET02 `ssh-install`，经 HTTP（默认 `http://10.0.2.2:8088/`）下载到 `/hd1/1/`。菜单/参数：1 仅客户端、2 仅服务端、3 二者。guest 实测：`/hd1/1/ssh-install http://10.0.2.2:8088/ 1` → OK 2330532/1047 bytes，install done。 |
+| P4-2 | 鉴权 | users.ini 简单用户密码文件 | 已完成修改 | KolibriOS 无完整 Unix 用户/权限。`/hd1/1/users.ini` 存在则只用文件内账号，忽略内建测试表；示例 `ports/kos-posix/data/users.ini.example`（`CHANGE_ME`，无真实密码）。测试用真实 `users.ini` 仅在仓库外 `/workspace/sshd-kos-test/guest-keys/`。密码登录已验证 Authenticated using "password"。 |
+| P4-3 | 鉴权 | guest sshd 公钥登录 | 已完成修改 | `PubkeyAuthentication yes`，`AuthorizedKeysFile /hd1/1/authorized_keys`，`StrictModes no`。正确 ED25519 密钥 Authenticated using "publickey"；错误密钥 Permission denied。去掉 sshd-session 里强制关闭公钥的旧逻辑。 |
+| P4-4 | 会话 | SFTP（internal-sftp） | 已完成修改 | `Subsystem sftp internal-sftp`；单进程下用 `kos_sftp_in/out_fd` + setjmp 跑 sftp-server。补齐 `kos_dirent`（`_ksys_file_read_dir`）。guest 实测：sftp `ls` 列出 cd2/fd/hd0/hd1/rd/tmp0；`get /hd1/1/users.ini` 成功。`ls /hd1/1` 有时空列表（路径/cwd 限制），绝对路径读写可用。 |
+| P4-5 | 卸载 | 卸载程序与可选清数据 | 已完成修改 | MENUET02 `ssh-uninstall`：1/2/3 对应客户端/服务端/二者；可选第二参数或交互确认删除 `users.ini`、`authorized_keys`、host key 等。guest 实测：`/hd1/1/ssh-uninstall 1` 删除 ssh/ssh_config/id_kos，服务端进程仍在。 |
+
 
 ---
 
@@ -390,6 +396,33 @@ git submodule update --init --depth 1
 guest sshd 日志：`sshdlog-final.txt`（两次 MaxAuthTries 后均有 `recovered after connection failure; listening for next client`）。
 
 ---
+
+---
+
+## P4：安装、鉴权文件、公钥、SFTP、卸载（2026-12-21）
+
+**背景：** 用户要求 (1) 类似 `curl\|bash` 的在线安装且可选客户端/服务端/二者；(2) 发布不能硬编码测试密码，用简单系统文件管用户密码；(3) guest sshd 公钥登录；(4) 实现 SFTP；(5) 卸载并可选清数据。
+
+**KolibriOS 能力结论：** 没有 bash、没有 curl。有 HTTP 下载工具（`httpget`）和本项目的 TCP 栈。因此在线安装做成 **MENUET02 小程序** `ssh-install`，自己用 TCP 拉 HTTP，而不是 shell 管道。
+
+**落地：**
+
+- 安装：`ports/kos-deploy/ssh-install.c` → `deploy`/HTTP 根目录 `ssh-install`（MENUET02）。
+- 卸载：`ports/kos-deploy/ssh-uninstall.c` → `ssh-uninstall`。
+- 密码：`ports/kos-posix/src/kos_passwd.c` 读 `KOS_USERS_INI`（`/hd1/1/users.ini`）；示例 `ports/kos-posix/data/users.ini.example`。
+- 公钥：`sshd_config` 打开 PubkeyAuthentication；`auth2-pubkey.c` Kolibri 路径；测试密钥在 `/workspace/sshd-kos-test/guest-keys/`（不入库）。
+- SFTP：`Subsystem sftp internal-sftp`；`kos_session.c` / `sftp-server.c` / `kos_dirent.c`。
+- 文档：`docs/deploy-kolibrios-openssh.md` 已更新。
+
+**验证证据：** `tmp/261221_auth_sftp_verify/`（passwd/pubkey/sftp 日志；`after-uninstall.png` / `after-install.png`）。
+
+**已知剩余限制：**
+
+- 远程 `exec` 仍常报 `exec failed`（`_ksys_exec` 无输出捕获）；认证与 SFTP/交互 shell 不受影响。
+- `ls /hd1/1` 在 sftp 会话中可能空列表；用绝对路径 `get`/`put` 可工作。
+- 安装程序不下载 host 私钥；需另行拷到数据盘。
+- 有 `users.ini` 时内建测试账号禁用；无该文件时仍回退内建表（仅便于开发冒烟）。
+
 
 ## 风险与缓解
 

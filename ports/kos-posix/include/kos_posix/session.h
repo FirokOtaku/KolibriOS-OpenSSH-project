@@ -6,6 +6,8 @@
 
 #include <sys/types.h>
 
+struct passwd;
+
 /* Allocate a virtual child pid; worker later calls kos_session_child_exit. */
 pid_t kos_session_alloc_pid(void);
 
@@ -14,6 +16,16 @@ void kos_session_child_exit(pid_t pid, int status);
 
 /* Nonblocking wait used by waitpid(). Returns pid, 0 (WNOHANG), or -1. */
 pid_t kos_session_wait(pid_t pid, int *status, int options);
+
+/*
+ * Optional embedded SFTP runner (registered by OpenSSH sshd).
+ * Called from the session worker when command starts with "internal-sftp".
+ * Returns process exit code (0 = success).
+ */
+typedef int (*kos_sftp_runner_fn)(int cin_r, int cout_w, int cerr_w,
+    const char *command, struct passwd *pw);
+void kos_session_register_sftp(kos_sftp_runner_fn fn);
+void kos_session_set_sftp_pw(struct passwd *pw);
 
 /*
  * Start session worker.

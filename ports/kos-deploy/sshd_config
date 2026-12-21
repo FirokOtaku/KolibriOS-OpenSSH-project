@@ -1,4 +1,4 @@
-# KolibriOS OpenSSH sshd 默认配置（P3-1）
+# KolibriOS OpenSSH sshd 默认配置
 # 放在数据盘 /hd1/1/sshd_config，由 /hd1/1/startsshd 以 -f 指定。
 # 监听 23：QEMU 把宿主机 2223 转发到 guest 23。
 
@@ -9,17 +9,22 @@ ListenAddress 0.0.0.0
 HostKey /hd1/1/ssh_host_ed25519_key
 HostKey /hd1/1/ssh_host_rsa_key
 
-# 认证：首版为编译进 sshd 的固定密码表（开发用），不启用公钥登录。
+# 认证：密码（users.ini）与公钥（authorized_keys）均可。
+# KolibriOS 无 Unix 文件权限，关闭 StrictModes。
 PasswordAuthentication yes
-PubkeyAuthentication no
+PubkeyAuthentication yes
+AuthorizedKeysFile /hd1/1/authorized_keys
+StrictModes no
 KbdInteractiveAuthentication no
 PermitEmptyPasswords no
 PermitRootLogin no
 MaxAuthTries 3
 LoginGraceTime 60
 
+# SFTP：以内嵌 internal-sftp 运行（无独立 sftp-server 进程）。
+Subsystem sftp internal-sftp
+
 # 算法：与现代 OpenSSH 客户端互通的最小安全集合。
-# 不含 SHA-1 签名 ssh-rsa、hmac-sha1、CBC、diffie-hellman-group1/group14-sha1。
 KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org,diffie-hellman-group14-sha256
 HostKeyAlgorithms ssh-ed25519,rsa-sha2-512,rsa-sha2-256
 Ciphers chacha20-poly1305@openssh.com,aes128-ctr,aes256-ctr

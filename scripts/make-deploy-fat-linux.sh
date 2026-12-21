@@ -56,7 +56,10 @@ put "$SSH_BIN" ssh
 put "$SSHD_BIN" sshd
 put "$BIN/startsshd" startsshd
 put "$BIN/conshim" conshim
+[[ -f "$BIN/ssh-install" ]] && put "$BIN/ssh-install" ssh-install
+[[ -f "$BIN/ssh-uninstall" ]] && put "$BIN/ssh-uninstall" ssh-uninstall
 put "$REPO/ports/kos-deploy/sshd_config" sshd_config
+put "$REPO/ports/kos-posix/data/users.ini.example" users.ini.example
 put "$REPO/ports/kos-deploy/network.ini" network.ini
 sed -e "s/^    Port 2226$/    Port ${HOST_SSH_PORT}/" \
     -e "s/^    User box$/    User ${HOST_SSH_USER}/" \
@@ -65,6 +68,8 @@ put "$STAGE/ssh_config.gen" ssh_config
 put "$KEYDIR/ssh_host_ed25519_key" ssh_host_ed25519_key
 put "$KEYDIR/ssh_host_rsa_key" ssh_host_rsa_key
 put "$KEYDIR/id_kos" id_kos
+[[ -f "$KEYDIR/users.ini" ]] && put "$KEYDIR/users.ini" users.ini
+[[ -f "$KEYDIR/authorized_keys" ]] && put "$KEYDIR/authorized_keys" authorized_keys
 
 echo "=== $OUTIMG ==="
 mdir -i "$OUTIMG" ::
