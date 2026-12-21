@@ -91,6 +91,58 @@ index a23fde4..89f2436 100644
  	for (n = 0, i = 0; i < sc->channels_alloc; i++) {
  		if ((other = sc->channels[i]) == NULL)
  			continue;
+diff --git a/misc.c b/misc.c
+index 1b4b55c..655e700 100644
+--- a/misc.c
++++ b/misc.c
+@@ -1532,7 +1532,22 @@ sanitise_stdfd(void)
+ {
+ 	int nullfd, dupfd;
+ 
++	/*
++	 * KolibriOS: libc CRT already opened fds 0/1/2 (console + debug board).
++	 * /dev/null does not exist; failing open used to exit(1) before getopt,
++	 * which made `ssh -V` show a blank console. Soft-fail when stdio exists.
++	 * Also mirror stderr onto the console write path when kos-posix provides it.
++	 */
++	{
++		extern void kos_mirror_stderr_to_console(void);
++		kos_mirror_stderr_to_console();
++	}
++
+ 	if ((nullfd = dupfd = open(_PATH_DEVNULL, O_RDWR)) == -1) {
++		if (fcntl(STDIN_FILENO, F_GETFL) != -1 &&
++		    fcntl(STDOUT_FILENO, F_GETFL) != -1 &&
++		    fcntl(STDERR_FILENO, F_GETFL) != -1)
++			return;
+ 		fprintf(stderr, "Couldn't open /dev/null: %s\n",
+ 		    strerror(errno));
+ 		exit(1);
+@@ -2728,9 +2743,21 @@ stdfd_devnull(int do_stdin, int do_stdout, int do_stderr)
+ 	int devnull, ret = 0;
+ 
+ 	if ((devnull = open(_PATH_DEVNULL, O_RDWR)) == -1) {
+-		error_f("open %s: %s", _PATH_DEVNULL,
+-		    strerror(errno));
+-		return -1;
++		/* KolibriOS: no /dev/null — fall back to kos helper file fd */
++		extern int kos_open_devnull(void);
++		if ((devnull = kos_open_devnull()) == -1) {
++			error_f("open %s: %s", _PATH_DEVNULL,
++			    strerror(errno));
++			return -1;
++		}
++		logit("KOS: stdfd_devnull using kos_open_devnull fd=%d", devnull);
++	}
++	/* KolibriOS dup()/dup2() stubs: dup(fd)==fd — cannot redirect; skip */
++	if (dup(devnull) == devnull) {
++		logit("KOS: stdfd_devnull skipped (dup stub); session uses sinks");
++		if (devnull > STDERR_FILENO)
++			close(devnull);
++		return 0;
+ 	}
+ 	if ((do_stdin && dup2(devnull, STDIN_FILENO) == -1) ||
+ 	    (do_stdout && dup2(devnull, STDOUT_FILENO) == -1) ||
 diff --git a/monitor_wrap.c b/monitor_wrap.c
 index 5358c77..11098a3 100644
 --- a/monitor_wrap.c
@@ -364,7 +416,7 @@ index c941511..4f7d9bf 100644
  		fatal("do_exec_pty: no session");
  	ptyfd = s->ptyfd;
 diff --git a/sftp-server.c b/sftp-server.c
-index a4abb9f..1421d6d 100644
+index a4abb9f..3c3c969 100644
 --- a/sftp-server.c
 +++ b/sftp-server.c
 @@ -57,6 +57,16 @@
@@ -384,7 +436,27 @@ index a4abb9f..1421d6d 100644
  char *sftp_realpath(const char *, char *); /* sftp-realpath.c */
  
  /* Maximum data read that we are willing to accept */
-@@ -1883,6 +1893,12 @@ sftp_server_cleanup_exit(int i)
+@@ -1157,8 +1167,18 @@ process_readdir(u_int32_t id)
+ /* XXX OVERFLOW ? */
+ 			snprintf(pathname, sizeof pathname, "%s%s%s", path,
+ 			    strcmp(path, "/") ? "/" : "", dp->d_name);
+-			if (lstat(pathname, &st) == -1)
++			if (lstat(pathname, &st) == -1) {
++#ifdef KOLIBRIOS_NOPRIVSEP
++				/* Kolibri: dirent names can fail lstat (8.3/case);
++				 * still return the name so ls is useful. */
++				memset(&st, 0, sizeof(st));
++				st.st_mode = (dp->d_type == DT_DIR)
++				    ? (S_IFDIR | 0755) : (S_IFREG | 0644);
++				st.st_nlink = 1;
++#else
+ 				continue;
++#endif
++			}
+ 			stat_to_attrib(&st, &(stats[count].attrib));
+ 			stats[count].name = xstrdup(dp->d_name);
+ 			stats[count].long_name = ls_file(dp->d_name, &st,
+@@ -1883,6 +1903,12 @@ sftp_server_cleanup_exit(int i)
  		logit("session closed for local user %s from [%s]",
  		    pw->pw_name, client_addr);
  	}
@@ -397,7 +469,7 @@ index a4abb9f..1421d6d 100644
  	_exit(i);
  }
  
-@@ -1916,6 +1932,15 @@ sftp_server_main(int argc, char **argv, struct passwd *user_pw)
+@@ -1916,6 +1942,15 @@ sftp_server_main(int argc, char **argv, struct passwd *user_pw)
  	log_init(__progname, log_level, log_facility, log_stderr);
  
  	pw = pwcopy(user_pw);
@@ -413,7 +485,7 @@ index a4abb9f..1421d6d 100644
  
  	while (!skipargs && (ch = getopt(argc, argv,
  	    "d:f:l:P:p:Q:u:cehR")) != -1) {
-@@ -2013,8 +2038,13 @@ sftp_server_main(int argc, char **argv, struct passwd *user_pw)
+@@ -2013,8 +2048,13 @@ sftp_server_main(int argc, char **argv, struct passwd *user_pw)
  	logit("session opened for local user %s from [%s]",
  	    pw->pw_name, client_addr);
  

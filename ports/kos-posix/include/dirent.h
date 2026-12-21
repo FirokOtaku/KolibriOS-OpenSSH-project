@@ -27,6 +27,7 @@ struct dirent {
 typedef struct {
 	char *path;
 	uint32_t pos;
+	uint32_t enc; /* KSYS_FILE_UTF8 or KSYS_FILE_CP866 */
 	struct dirent last_entry;
 } DIR;
 

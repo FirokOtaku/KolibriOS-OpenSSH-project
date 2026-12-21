@@ -30,7 +30,7 @@
 
 ## 2. 认证与 host key
 
-- **密码：** guest `/hd1/1/users.ini`（有则生效并禁用内建测试账号）。示例见仓库 `ports/kos-posix/data/users.ini.example`（`password=CHANGE_ME`）。真实测试密码只放在仓库外，例如 `/workspace/sshd-kos-test/guest-keys/users.ini`。
+- **密码：** guest `/hd1/1/users.ini`（**必须**；缺失则无账号，密码登录失败，不再回退内建 kos/kolibri）。示例见仓库 `ports/kos-posix/data/users.ini.example`（`password=CHANGE_ME`）。真实测试密码只放在仓库外，例如 `/workspace/sshd-kos-test/guest-keys/users.ini`。
 - **公钥：** `PubkeyAuthentication yes`，`AuthorizedKeysFile /hd1/1/authorized_keys`，`StrictModes no`（KolibriOS 无 Unix 权限位）。
 - **Root：** `PermitRootLogin no`。
 - **Host key：** 由 `scripts/make-deploy-fat-linux.sh` 在宿主机生成后放入部署盘；**私钥不入库**。安装程序 `ssh-install` 也不会下载 host 私钥。
@@ -95,7 +95,7 @@ guest 内（LiveCD 启动后 RAM 盘是干净的）：
 
 ## 6. 已知限制
 
-- 无 privsep、无完整 Unix 用户/权限体系。发布用密码放在 guest 的 `/hd1/1/users.ini`（INI；有该文件则忽略程序内建测试账号）。仓库只含 `users.ini.example`（`CHANGE_ME`）。
+- 无 privsep、无完整 Unix 用户/权限体系。发布用密码放在 guest 的 `/hd1/1/users.ini`（INI；**无此文件则无账号**）。仓库只含 `users.ini.example`（`CHANGE_ME`）。
 - 移植层 socket 槽按内核 socket 号索引，只有 64 个，且观察到内核 socket 号不复用；同一 sshd 进程处理几十次连接后可能无法再 `bind`/识别新 socket。出现 `bind port 23: Invalid argument` 时复位 guest 并重新启动 sshd。
 - guest 客户端的远端 stdout 落到 `/hd1/1/ssh-stdout.txt`，不显示在 Kolibri 控制台；`dup`/`dup2` 仍是桩。
   P3-1 修复：`kos_select.c` 原先对普通文件不报 POLLOUT，导致远端输出一直不写入 sink、客户端不退出；现普通文件视为可写。
@@ -108,11 +108,12 @@ guest 内（LiveCD 启动后 RAM 盘是干净的）：
 - LoginGraceTime 依赖的 `setitimer`/SIGALRM 在移植层是空实现，所以连上后一直不发客户端 banner 的连接（例如只做 TCP 探测）会一直占住 sshd，直到对端关闭。
   已观察到：这类连接如果在**没有读取**服务端 banner 的情况下关闭，Kolibri TCP 栈上阻塞的 `recv` 不会返回，sshd 会一直卡住，需要复位 guest 并重新 Run `/hd1/1/startsshd`。
   读取了 banner 再关闭的探测连接可以正常恢复。测试时不要用不读 banner 的 TCP 探测去连 2223。
-- 密码认证：优先读 `/hd1/1/users.ini`。无该文件时回退到 `kos_passwd.c` 内建测试表（仅开发）。空密码或连续失败 `MaxAuthTries`（默认 3）次会被断开。
+- 密码认证：只读 `/hd1/1/users.ini`（或 `/sys/settings/ssh/users.ini`）。**无文件则拒绝密码登录**（无硬编码回退）。空密码字段表示禁用该账号。连续失败 `MaxAuthTries`（默认 3）次会被断开。
+- 远程 `exec`：`true` 为兼容特例直接成功；`echo` 等按 Kolibri 程序路径 `_ksys_exec`，无独立 echo 可执行文件时会 `exec failed: echo (status -5)`，属预期而非回归。交互登录仍进本机 `/sys/shell`。
 - 公钥认证：`PubkeyAuthentication yes`，公钥文件 `/hd1/1/authorized_keys`（OpenSSH 格式，一行一把钥匙）。KolibriOS 无文件权限位，`StrictModes no`。
 - 客户端没有 DNS，目标主机写 IPv4 地址。
 - 交互 shell 同一时刻只支持一路 `/sys/shell` 会话；第二路交互会收到提示，远程命令执行不受影响。
-- SFTP 已启用（`Subsystem sftp internal-sftp`）。可用标准 sftp 客户端经 2223 连接；已验证根设备列表与 `get /hd1/1/users.ini`。`ls` 对部分子路径可能空列表，优先用绝对路径。
+- SFTP 已启用（`Subsystem sftp internal-sftp`）。已验证 `ls /`、`ls /hd1/1`、put/get 内容一致（2026-12-21）。
 - scp 未单独验收（未编/未部署独立 `scp` 客户端到 guest）。
 
 ## 7. 在线安装与卸载
@@ -143,9 +144,9 @@ KolibriOS **没有** bash，也 **没有** curl，不能原样使用 `curl … |
 
 ### 7.1 guest 验证摘录（2026-12-21）
 
-- `ssh-uninstall 1`：控制台显示删除 `/hd1/1/ssh`、`ssh_config`、`id_kos`；`startsshd`/`sshd` 仍在任务栏。
-- `ssh-install http://10.0.2.2:8088/ 1`：`OK 2330532 bytes` + `OK 1047 bytes`，`Install done`。
-- 密码：`Authenticated … using "password"`（`tmp/261221_auth_sftp_verify/passwd2.log`）。
-- 公钥：正确钥 `Authenticated … using "publickey"`；错误钥 `Permission denied (publickey,password)`。
-- SFTP：`ls` → `cd2 fd hd0 hd1 rd tmp0`；`get /hd1/1/users.ini` 成功。
+- 安装：参数 `1`/`2`/`3`；交互菜单可选后 `0` quit（`tmp/261221_gap_verify/install-menu-view.png`）。
+- 卸载：`ssh-uninstall 1`（仅客户端）、`2`（仅服务端）、`3 1`（二者+清数据）。清数据后 FAT 上 users.ini/authorized_keys/host key/ssh/sshd 均消失（`fat-after-wipe.txt`）；已恢复。
+- 无 users.ini：`kos`/`kolibri` → Permission denied；有文件 → Authenticated using password。
+- SFTP：`ls /hd1/1` 列出文件；put/get 字节一致。
+- `true` Exit 0；交互 shell 见 KolibriOS 横幅；`echo` → exec failed status -5（非 shell 内建路径）。
 

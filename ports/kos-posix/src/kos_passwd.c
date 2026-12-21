@@ -1,24 +1,13 @@
 /*
- * KolibriOS password / user table for OpenSSH.
+ * KolibriOS passwd / password check for OpenSSH.
  *
- * Preference order for password auth:
+ * Users come only from a users.ini file:
  *   1) /hd1/1/users.ini
  *   2) /sys/settings/ssh/users.ini
- * If neither file exists, fall back to a built-in development table
- * (documented as test-only). When a file is present, only file users
- * are accepted — the built-in table is not merged.
  *
- * Format (ftpd-inspired, one section per user):
- *
- *   [username]
- *   password=plaintext
- *   uid=1000
- *   gid=1000
- *   home=/hd1/1
- *   shell=/sys/shell
- *
- * Blank password= disables that account. Lines starting with ; or # are
- * comments. Do not commit real passwords into the repository.
+ * If neither file is present or parseable, there are no accounts:
+ * password authentication fails (and getpwnam finds nobody).
+ * There is no built-in username/password fallback.
  */
 #include <ctype.h>
 #include <stdio.h>
@@ -46,7 +35,7 @@ struct kos_user_slot {
 
 static struct kos_user_slot slots[KOS_PASSWD_MAX_USERS];
 static int nslots;
-static int loaded; /* 0 = not yet, 1 = from file, 2 = builtin fallback */
+static int loaded; /* 0 = not yet, 1 = load attempted */
 
 /* Last authenticated identity. */
 static uid_t kos_current_uid = 1000;
@@ -61,37 +50,6 @@ slot_to_passwd(struct kos_user_slot *s)
 	s->pw.pw_gid = s->gid;
 	s->pw.pw_dir = s->dir;
 	s->pw.pw_shell = s->shell;
-}
-
-static void
-load_builtin(void)
-{
-	struct kos_user_slot *s;
-
-	memset(slots, 0, sizeof(slots));
-	nslots = 0;
-
-	s = &slots[nslots++];
-	s->used = 1;
-	strncpy(s->name, "kos", sizeof(s->name) - 1);
-	strncpy(s->pass, "kolibri", sizeof(s->pass) - 1);
-	strncpy(s->dir, "/hd1/1", sizeof(s->dir) - 1);
-	strncpy(s->shell, KOS_PATH_DEFAULT_SHELL, sizeof(s->shell) - 1);
-	s->uid = 1000;
-	s->gid = 1000;
-	slot_to_passwd(s);
-
-	s = &slots[nslots++];
-	s->used = 1;
-	strncpy(s->name, "root", sizeof(s->name) - 1);
-	strncpy(s->pass, "root", sizeof(s->pass) - 1);
-	strncpy(s->dir, "/hd1/1", sizeof(s->dir) - 1);
-	strncpy(s->shell, KOS_PATH_DEFAULT_SHELL, sizeof(s->shell) - 1);
-	s->uid = 0;
-	s->gid = 0;
-	slot_to_passwd(s);
-
-	loaded = 2;
 }
 
 static char *
@@ -223,15 +181,16 @@ ensure_loaded(void)
 {
 	if (loaded)
 		return;
+	loaded = 1;
 	if (try_load_file(KOS_PATH_DEPLOY_USERS) == 0)
 		return;
 	if (try_load_file(KOS_PATH_SSH_USERS_INI) == 0)
 		return;
-	load_builtin();
+	/* No users.ini: no accounts. Password auth fails; getpwnam finds nobody. */
+	nslots = 0;
 	fprintf(stderr,
-	    "Kolibri: no users.ini found; using built-in TEST accounts "
-	    "(replace with %s for release)\n",
-	    KOS_PATH_DEPLOY_USERS);
+	    "Kolibri: no users.ini at %s (or %s); logins disabled until installed\n",
+	    KOS_PATH_DEPLOY_USERS, KOS_PATH_SSH_USERS_INI);
 }
 
 struct passwd *

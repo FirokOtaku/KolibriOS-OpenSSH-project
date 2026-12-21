@@ -401,26 +401,40 @@ int chroot(const char *path)
 
 char *getcwd(char *buf, size_t size)
 {
-	const char *cwd = "/";
-	if (!buf) {
-		buf = malloc(4);
-		if (!buf)
-			return NULL;
-		strcpy(buf, cwd);
-		return buf;
-	}
-	if (size < 2) {
-		errno = ERANGE;
+	int alloc = 0;
+
+	if (buf != NULL && size == 0) {
+		errno = EINVAL;
 		return NULL;
 	}
-	strncpy(buf, cwd, size - 1);
-	buf[size - 1] = '\0';
+	if (buf == NULL) {
+		if (size == 0)
+			size = 1024;
+		buf = malloc(size);
+		if (!buf) {
+			errno = ENOMEM;
+			return NULL;
+		}
+		alloc = 1;
+	}
+	_ksys_getcwd(buf, (int)size);
+	if (buf[0] == '\0') {
+		if (alloc)
+			free(buf);
+		errno = ENOENT;
+		return NULL;
+	}
+	(void)alloc;
 	return buf;
 }
 
 int chdir(const char *path)
 {
-	(void)path;
+	if (!path || !path[0]) {
+		errno = EINVAL;
+		return -1;
+	}
+	_ksys_setcwd((char *)path);
 	return 0;
 }
 
