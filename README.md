@@ -1,5 +1,7 @@
 # KolibriOS OpenSSH 移植
 
+![vibe coding project logo](https://miner-banner.firok.space/svg_achievement?&rid=129&t=Vibe%20Coding%20Project&tf=Microsoft%20Yahei&st=Built%20with%20Grok%20Bot&stf=Microsoft%20Yahei)
+
 把 OpenSSH 9.9p2 移植到 KolibriOS，提供 `ssh` 客户端和 `sshd` 服务端（MENUET02 可执行文件），以及安装程序 `ssh-install` 和卸载程序 `ssh-uninstall`。
 
 详细部署步骤见 [`docs/deploy-kolibrios-openssh.md`](docs/deploy-kolibrios-openssh.md)。
